@@ -1,0 +1,97 @@
+version: "2.4"
+
+services:
+  db:
+    image: ${MYSQL_IMAGE:-mysql:8.0.40}
+    container_name: tm_mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Задайте MYSQL_ROOT_PASSWORD в .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-taskmanager}
+      MYSQL_USER: ${MYSQL_USER:-taskuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Задайте MYSQL_PASSWORD в .env}
+      TZ: ${TZ:-Europe/Moscow}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - taskmanager_net
+
+  backend:
+    image: ${BACKEND_IMAGE:-taskmanager-backend:1.0.0}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tm_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: 'mysql+aiomysql://${MYSQL_USER:-taskuser}:${MYSQL_PASSWORD:?Задайте MYSQL_PASSWORD в .env}@db:3306/${MYSQL_DATABASE:-taskmanager}?charset=utf8mb4'
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Задайте JWT_SECRET_KEY в .env}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-480}
+      AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-tm_access_token}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_COOKIE_SAMESITE: ${AUTH_COOKIE_SAMESITE:-lax}
+      ATTACHMENTS_DIR: /data/attachments
+      MAX_ATTACHMENT_SIZE_BYTES: ${MAX_ATTACHMENT_SIZE_BYTES:-52428800}
+      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:8080"]}'
+      DEBUG: ${DEBUG:-false}
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
+      SEED_ADMIN_FULL_NAME: ${SEED_ADMIN_FULL_NAME:-Администратор}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?Задайте SEED_ADMIN_PASSWORD в .env}
+      TZ: ${TZ:-Europe/Moscow}
+    volumes:
+      - attachments_data:/data/attachments
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    networks:
+      - taskmanager_net
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-taskmanager-frontend:1.0.0}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: tm_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8080}:80"
+    environment:
+      TZ: ${TZ:-Europe/Moscow}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - taskmanager_net
+
+volumes:
+  mysql_data:
+    driver: local
+  attachments_data:
+    driver: local
+
+networks:
+  taskmanager_net:
+    driver: bridge

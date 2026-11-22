@@ -1,0 +1,416 @@
+// =============================================================================
+// Перечисления (1-в-1 с backend/app/db/models.py)
+// =============================================================================
+export type RoleCode = 'admin' | 'manager' | 'user';
+
+export type PermissionCode =
+  | 'task:create'
+  | 'task:edit'
+  | 'task:close'
+  | 'task:reopen'
+  | 'task:delete'
+  | 'kanban:manage_columns';
+
+export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
+
+export type SystemStatusCode =
+  | 'new'
+  | 'in_progress'
+  | 'in_review'
+  | 'closed'
+  | 'failed';
+
+// =============================================================================
+// Роли, права (RBAC) и пользователи
+// =============================================================================
+export interface Role {
+  id: number;
+  code: RoleCode;
+  name: string;
+  description: string | null;
+}
+
+export interface Permission {
+  id: number;
+  code: PermissionCode;
+  name: string;
+  description: string | null;
+}
+
+export interface RolePermissionItem {
+  permission_code: PermissionCode;
+  permission_name: string;
+  description: string | null;
+  is_granted: boolean;
+}
+
+export interface RolePermissionsMatrix {
+  role: Role;
+  permissions: RolePermissionItem[];
+}
+
+export interface UserPermissionDetail {
+  permission_code: PermissionCode;
+  permission_name: string;
+  description: string | null;
+  role_granted: boolean;
+  override_granted: boolean | null;
+  effective_granted: boolean;
+  source: 'admin' | 'override' | 'role';
+}
+
+export interface UserPermissions {
+  user_id: number;
+  username: string;
+  full_name: string;
+  role: Role;
+  permissions: UserPermissionDetail[];
+}
+
+export interface UserShort {
+  id: number;
+  username: string;
+  full_name: string;
+  is_active: boolean;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  full_name: string;
+  role: Role;
+  is_active: boolean;
+  must_change_password: boolean;
+  password_changed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CurrentUser extends User {
+  effective_permissions: PermissionCode[];
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: 'bearer';
+  expires_in: number;
+  user: CurrentUser;
+}
+
+export interface ChangeOwnPasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface AdminCreateUserRequest {
+  username: string;
+  full_name: string;
+  password: string;
+  role_code: RoleCode;
+  must_change_password?: boolean;
+}
+
+export interface AdminUpdateUserRequest {
+  full_name?: string;
+  role_code?: RoleCode;
+  is_active?: boolean;
+}
+
+export interface AdminResetPasswordRequest {
+  new_password: string;
+  must_change_password?: boolean;
+}
+
+export interface UserDeleteResult {
+  user_id: number;
+  action: 'deleted' | 'deactivated';
+  message: string;
+}
+
+// =============================================================================
+// Типы задач, теги и колонки канбана (с WIP-лимитом)
+// =============================================================================
+export interface TaskType {
+  id: number;
+  name: string;
+  color_hex: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskTypeCreateRequest {
+  name: string;
+  color_hex: string;
+  is_active?: boolean;
+}
+
+export interface TaskTypeUpdateRequest {
+  name?: string;
+  color_hex?: string;
+  is_active?: boolean;
+}
+
+export interface Tag {
+  id: number;
+  name: string;
+  color_hex: string;
+}
+
+export interface TagCreateRequest {
+  name: string;
+  color_hex?: string;
+}
+
+export interface TagUpdateRequest {
+  name?: string;
+  color_hex?: string;
+}
+
+export interface Column {
+  id: number;
+  code: SystemStatusCode | string | null;
+  name: string;
+  color_hex: string | null;
+  position: number;
+  wip_limit: number | null;
+  is_closed: boolean;
+  requires_completed_checklist: boolean;
+  is_system: boolean;
+}
+
+export interface ColumnCreateRequest {
+  name: string;
+  color_hex?: string | null;
+  position?: number;
+  wip_limit?: number | null;
+  is_closed?: boolean;
+  requires_completed_checklist?: boolean;
+}
+
+export interface ColumnUpdateRequest {
+  name?: string;
+  color_hex?: string | null;
+  position?: number;
+  wip_limit?: number | null;
+  clear_wip_limit?: boolean;
+  is_closed?: boolean;
+  requires_completed_checklist?: boolean;
+}
+
+// =============================================================================
+// Подзадачи (чек-лист), вложения, комментарии и задачи
+// =============================================================================
+export interface Subtask {
+  id: number;
+  task_id: number;
+  title: string;
+  is_completed: boolean;
+  position: number;
+  completed_by: UserShort | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubtaskCreateRequest {
+  title: string;
+  position?: number;
+}
+
+export interface SubtaskUpdateRequest {
+  title?: string;
+  is_completed?: boolean;
+  position?: number;
+}
+
+export interface Attachment {
+  id: number;
+  task_id: number;
+  uploaded_by: UserShort;
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_hash: string | null;
+  created_at: string;
+}
+
+export interface Comment {
+  id: number;
+  task_id: number;
+  author: UserShort;
+  body: string;
+  is_edited: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Компактная карточка задачи (Канбан-доска и списки).
+ * Бизнес-правило: дата начала задачи всегда равна created_at.
+ */
+export interface Task {
+  id: number;
+  title: string;
+  priority: TaskPriority;
+  deadline: string; // YYYY-MM-DD
+  board_order: number;
+  author: UserShort;
+  assignee: UserShort;
+  task_type: TaskType;
+  status: Column;
+  tags: Tag[];
+  checklist_total: number;
+  checklist_completed: number;
+  attachments_count: number;
+  comments_count: number;
+  closed_at: string | null;
+  created_at: string; // Дата начала задачи = дата создания (ISO UTC)
+  updated_at: string;
+}
+
+/** Полная карточка задачи для модального окна редактирования */
+export interface TaskDetail extends Task {
+  description: string; // Markdown
+  closed_by: UserShort | null;
+  checklist_items: Subtask[];
+  attachments: Attachment[];
+  comments: Comment[];
+}
+
+export interface TaskListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: Task[];
+}
+
+export interface TaskFilterParams {
+  q?: string;
+  assignee_id?: number;
+  author_id?: number;
+  task_type_id?: number;
+  status_id?: number;
+  priority?: TaskPriority;
+  tag_ids?: number[];
+  is_closed?: boolean;
+  deadline_from?: string;
+  deadline_to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface TaskCreateRequest {
+  title: string;
+  description: string;
+  author_id?: number;
+  assignee_id: number;
+  priority?: TaskPriority;
+  task_type_id: number;
+  status_id?: number;
+  deadline: string; // YYYY-MM-DD
+  tag_ids?: number[];
+  checklist_items?: string[];
+}
+
+export interface TaskUpdateRequest {
+  title?: string;
+  description?: string;
+  author_id?: number;
+  assignee_id?: number;
+  priority?: TaskPriority;
+  task_type_id?: number;
+  status_id?: number;
+  deadline?: string;
+  tag_ids?: number[];
+}
+
+export interface KanbanBoardColumn extends Column {
+  tasks_count: number;
+  wip_exceeded: boolean;
+  tasks: Task[];
+}
+
+export interface KanbanBoard {
+  columns: KanbanBoardColumn[];
+  total_tasks: number;
+}
+
+export interface MoveTaskRequest {
+  target_status_id: number;
+  target_position: number;
+}
+
+// =============================================================================
+// Календарь и аналитика
+// =============================================================================
+export interface CalendarTask {
+  id: number;
+  title: string;
+  deadline: string; // YYYY-MM-DD
+  priority: TaskPriority;
+  task_type: TaskType;
+  status: Column;
+  assignee: UserShort;
+  tags: Tag[];
+  is_overdue: boolean;
+}
+
+export interface CalendarFilterParams {
+  date_from: string; // YYYY-MM-DD
+  date_to: string; // YYYY-MM-DD
+  assignee_id?: number;
+  task_type_id?: number;
+  priority?: TaskPriority;
+  tag_ids?: number[];
+  include_closed?: boolean;
+}
+
+export interface AnalyticsRow {
+  user_id: number;
+  username: string;
+  full_name: string;
+  role_name: string;
+  is_active: boolean;
+  completed_count: number;
+  failed_count: number;
+  total_finalized: number;
+  in_progress_count: number;
+  completed_percent: number;
+  failed_percent: number;
+}
+
+export interface TeamAnalyticsSummary {
+  total_completed: number;
+  total_failed: number;
+  total_finalized: number;
+  total_in_progress: number;
+  completed_percent: number;
+  failed_percent: number;
+}
+
+export interface EmployeeAnalyticsResponse {
+  date_from: string | null;
+  date_to: string | null;
+  summary: TeamAnalyticsSummary;
+  employees: AnalyticsRow[];
+}
+
+export interface AnalyticsFilterParams {
+  date_from?: string;
+  date_to?: string;
+  include_inactive?: boolean;
+}
+
+/**
+ * Единая утилита бизнес-правила:
+ * дата начала любой задачи всегда равна дате ее создания (created_at).
+ */
+export function getTaskStartDate(task: Pick<Task, 'created_at'>): Date {
+  return new Date(task.created_at);
+}

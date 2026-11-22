@@ -1,0 +1,184 @@
+"""
+Эндпоинты управления пользователями и гибкой матрицей прав (RBAC):
+- GET /users/directory — список активных сотрудников для выбора исполнителя/фильтрации (доступен всем)
+- Админ-панель (строго require_admin):
+  CRUD пользователей
+  Сброс пароля любому пользователю
+  Матрица прав групп (Руководитель / Пользователь)
+  Индивидуальные переопределения прав конкретного пользователя
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.rbac import get_current_user, require_admin
+from app.db.models import RoleCode, User
+from app.db.session import get_db
+from app.schemas.auth import (
+    AdminCreateUserIn,
+    AdminResetPasswordIn,
+    AdminUpdateUserIn,
+    RolePermissionsMatrixOut,
+    RolePermissionsUpdateIn,
+    UserDeleteResultOut,
+    UserOut,
+    UserPermissionOverridesUpdateIn,
+    UserPermissionsOut,
+    UserShortOut,
+)
+from app.services import auth_user_service
+
+router = APIRouter(tags=["Пользователи и RBAC"])
+
+
+# =============================================================================
+# Справочник сотрудников (доступен всем авторизованным для селекторов задач)
+# =============================================================================
+@router.get(
+    "/users/directory",
+    response_model=list[UserShortOut],
+    summary="Список активных сотрудников для выбора исполнителя",
+)
+async def get_users_directory(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[UserShortOut]:
+    users = await auth_user_service.list_users(db, include_inactive=False)
+    return [UserShortOut.model_validate(u) for u in users]
+
+
+# =============================================================================
+# Администрирование пользователей (только Администратор)
+# =============================================================================
+@router.get("/users", response_model=list[UserOut], summary="[Админ] Список всех пользователей")
+async def admin_list_users(
+    include_inactive: bool = Query(default=True),
+    role_code: Optional[RoleCode] = Query(default=None),
+    q: Optional[str] = Query(default=None, description="Поиск по логину или ФИО"),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[UserOut]:
+    users = await auth_user_service.list_users(
+        db,
+        include_inactive=include_inactive,
+        role_code=role_code,
+        q=q,
+    )
+    return [UserOut.model_validate(u) for u in users]
+
+
+@router.post(
+    "/users",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="[Админ] Создание нового пользователя",
+)
+async def admin_create_user(
+    payload: AdminCreateUserIn,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user = await auth_user_service.create_user_by_admin(db, payload)
+    return UserOut.model_validate(user)
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserOut,
+    summary="[Админ] Обновление профиля, роли или статуса активности пользователя",
+)
+async def admin_update_user(
+    user_id: int,
+    payload: AdminUpdateUserIn,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user = await auth_user_service.update_user_by_admin(db, user_id, payload, actor=admin)
+    return UserOut.model_validate(user)
+
+
+@router.delete(
+    "/users/{user_id}",
+    response_model=UserDeleteResultOut,
+    summary="[Админ] Удаление (или деактивация при наличии истории) пользователя",
+)
+async def admin_delete_user(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserDeleteResultOut:
+    return await auth_user_service.delete_user_by_admin(db, user_id, actor=admin)
+
+
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=UserOut,
+    summary="[Админ] Принудительный сброс пароля пользователя",
+)
+async def admin_reset_password(
+    user_id: int,
+    payload: AdminResetPasswordIn,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user = await auth_user_service.reset_user_password_by_admin(db, user_id, payload)
+    return UserOut.model_validate(user)
+
+
+# =============================================================================
+# Гибкий RBAC: права групп и индивидуальные переопределения (только Администратор)
+# =============================================================================
+@router.get(
+    "/rbac/matrix",
+    response_model=list[RolePermissionsMatrixOut],
+    summary="[Админ] Получить матрицу прав для всех ролей",
+)
+async def admin_get_rbac_matrix(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[RolePermissionsMatrixOut]:
+    return await auth_user_service.get_rbac_matrix(db)
+
+
+@router.put(
+    "/rbac/roles/{role_code}/permissions",
+    response_model=RolePermissionsMatrixOut,
+    summary="[Админ] Настроить права доступа для группы (Руководитель / Пользователь)",
+)
+async def admin_update_role_permissions(
+    role_code: RoleCode,
+    payload: RolePermissionsUpdateIn,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> RolePermissionsMatrixOut:
+    return await auth_user_service.update_role_permissions(db, role_code, payload)
+
+
+@router.get(
+    "/rbac/users/{user_id}/permissions",
+    response_model=UserPermissionsOut,
+    summary="[Админ] Получить права и индивидуальные переопределения пользователя",
+)
+async def admin_get_user_permissions(
+    user_id: int,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserPermissionsOut:
+    return await auth_user_service.get_user_permissions_detail(db, user_id)
+
+
+@router.put(
+    "/rbac/users/{user_id}/permissions",
+    response_model=UserPermissionsOut,
+    summary="[Админ] Задать или сбросить индивидуальные права конкретного пользователя",
+)
+async def admin_update_user_permissions(
+    user_id: int,
+    payload: UserPermissionOverridesUpdateIn,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserPermissionsOut:
+    return await auth_user_service.update_user_permission_overrides(db, user_id, payload)

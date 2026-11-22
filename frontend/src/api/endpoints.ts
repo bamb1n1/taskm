@@ -1,0 +1,346 @@
+import { apiClient, tokenStorage } from './client';
+import type {
+  AdminCreateUserRequest,
+  AdminResetPasswordRequest,
+  AdminUpdateUserRequest,
+  AnalyticsFilterParams,
+  Attachment,
+  AuthTokenResponse,
+  CalendarFilterParams,
+  CalendarTask,
+  ChangeOwnPasswordRequest,
+  Column,
+  ColumnCreateRequest,
+  ColumnUpdateRequest,
+  Comment,
+  CurrentUser,
+  EmployeeAnalyticsResponse,
+  KanbanBoard,
+  LoginRequest,
+  MoveTaskRequest,
+  PermissionCode,
+  RoleCode,
+  RolePermissionsMatrix,
+  Subtask,
+  SubtaskCreateRequest,
+  SubtaskUpdateRequest,
+  Tag,
+  TagCreateRequest,
+  TagUpdateRequest,
+  TaskCreateRequest,
+  TaskDetail,
+  TaskFilterParams,
+  TaskListResponse,
+  TaskType,
+  TaskTypeCreateRequest,
+  TaskTypeUpdateRequest,
+  TaskUpdateRequest,
+  User,
+  UserDeleteResult,
+  UserPermissions,
+  UserShort,
+} from '../types';
+
+// =============================================================================
+// 1. Аутентификация
+// =============================================================================
+export const authApi = {
+  async login(payload: LoginRequest): Promise<AuthTokenResponse> {
+    const { data } = await apiClient.post<AuthTokenResponse>('/auth/login', payload);
+    tokenStorage.set(data.access_token);
+    return data;
+  },
+  async logout(): Promise<void> {
+    try {
+      await apiClient.post('/auth/logout');
+    } finally {
+      tokenStorage.clear();
+    }
+  },
+  async me(): Promise<CurrentUser> {
+    const { data } = await apiClient.get<CurrentUser>('/auth/me');
+    return data;
+  },
+  async changePassword(payload: ChangeOwnPasswordRequest): Promise<AuthTokenResponse> {
+    const { data } = await apiClient.post<AuthTokenResponse>('/auth/change-password', payload);
+    tokenStorage.set(data.access_token);
+    return data;
+  },
+};
+
+// =============================================================================
+// 2. Пользователи и RBAC
+// =============================================================================
+export const usersApi = {
+  async getDirectory(): Promise<UserShort[]> {
+    const { data } = await apiClient.get<UserShort[]>('/users/directory');
+    return data;
+  },
+  async list(params?: {
+    include_inactive?: boolean;
+    role_code?: RoleCode;
+    q?: string;
+  }): Promise<User[]> {
+    const { data } = await apiClient.get<User[]>('/users', { params });
+    return data;
+  },
+  async create(payload: AdminCreateUserRequest): Promise<User> {
+    const { data } = await apiClient.post<User>('/users', payload);
+    return data;
+  },
+  async update(userId: number, payload: AdminUpdateUserRequest): Promise<User> {
+    const { data } = await apiClient.patch<User>(`/users/${userId}`, payload);
+    return data;
+  },
+  async delete(userId: number): Promise<UserDeleteResult> {
+    const { data } = await apiClient.delete<UserDeleteResult>(`/users/${userId}`);
+    return data;
+  },
+  async resetPassword(userId: number, payload: AdminResetPasswordRequest): Promise<User> {
+    const { data } = await apiClient.post<User>(`/users/${userId}/reset-password`, payload);
+    return data;
+  },
+};
+
+export const rbacApi = {
+  async getMatrix(): Promise<RolePermissionsMatrix[]> {
+    const { data } = await apiClient.get<RolePermissionsMatrix[]>('/rbac/matrix');
+    return data;
+  },
+  async updateRolePermissions(
+    roleCode: RoleCode,
+    permissions: Partial<Record<PermissionCode, boolean>>
+  ): Promise<RolePermissionsMatrix> {
+    const { data } = await apiClient.put<RolePermissionsMatrix>(
+      `/rbac/roles/${roleCode}/permissions`,
+      { permissions }
+    );
+    return data;
+  },
+  async getUserPermissions(userId: number): Promise<UserPermissions> {
+    const { data } = await apiClient.get<UserPermissions>(`/rbac/users/${userId}/permissions`);
+    return data;
+  },
+  async updateUserOverrides(
+    userId: number,
+    overrides: Partial<Record<PermissionCode, boolean | null>>
+  ): Promise<UserPermissions> {
+    const { data } = await apiClient.put<UserPermissions>(
+      `/rbac/users/${userId}/permissions`,
+      { overrides }
+    );
+    return data;
+  },
+};
+
+// =============================================================================
+// 3. Типы задач и теги
+// =============================================================================
+export const taskTypesApi = {
+  async list(onlyActive = false): Promise<TaskType[]> {
+    const { data } = await apiClient.get<TaskType[]>('/task-types', {
+      params: { only_active: onlyActive },
+    });
+    return data;
+  },
+  async create(payload: TaskTypeCreateRequest): Promise<TaskType> {
+    const { data } = await apiClient.post<TaskType>('/task-types', payload);
+    return data;
+  },
+  async update(taskTypeId: number, payload: TaskTypeUpdateRequest): Promise<TaskType> {
+    const { data } = await apiClient.patch<TaskType>(`/task-types/${taskTypeId}`, payload);
+    return data;
+  },
+  async delete(taskTypeId: number): Promise<void> {
+    await apiClient.delete(`/task-types/${taskTypeId}`);
+  },
+};
+
+export const tagsApi = {
+  async list(): Promise<Tag[]> {
+    const { data } = await apiClient.get<Tag[]>('/tags');
+    return data;
+  },
+  async create(payload: TagCreateRequest): Promise<Tag> {
+    const { data } = await apiClient.post<Tag>('/tags', payload);
+    return data;
+  },
+  async update(tagId: number, payload: TagUpdateRequest): Promise<Tag> {
+    const { data } = await apiClient.patch<Tag>(`/tags/${tagId}`, payload);
+    return data;
+  },
+  async delete(tagId: number): Promise<void> {
+    await apiClient.delete(`/tags/${tagId}`);
+  },
+};
+
+// =============================================================================
+// 4. Канбан-доска и колонки
+// =============================================================================
+export const kanbanApi = {
+  async getBoard(
+    params?: Pick<TaskFilterParams, 'q' | 'assignee_id' | 'task_type_id' | 'priority' | 'tag_ids'>
+  ): Promise<KanbanBoard> {
+    const { data } = await apiClient.get<KanbanBoard>('/kanban/board', { params });
+    return data;
+  },
+  async moveTask(taskId: number, payload: MoveTaskRequest): Promise<TaskDetail> {
+    const { data } = await apiClient.post<TaskDetail>(`/kanban/tasks/${taskId}/move`, payload);
+    return data;
+  },
+  async listColumns(): Promise<Column[]> {
+    const { data } = await apiClient.get<Column[]>('/kanban/columns');
+    return data;
+  },
+  async createColumn(payload: ColumnCreateRequest): Promise<Column> {
+    const { data } = await apiClient.post<Column>('/kanban/columns', payload);
+    return data;
+  },
+  async updateColumn(columnId: number, payload: ColumnUpdateRequest): Promise<Column> {
+    const { data } = await apiClient.patch<Column>(`/kanban/columns/${columnId}`, payload);
+    return data;
+  },
+  async reorderColumns(columnIds: number[]): Promise<Column[]> {
+    const { data } = await apiClient.put<Column[]>('/kanban/columns/reorder', {
+      column_ids: columnIds,
+    });
+    return data;
+  },
+  async deleteColumn(columnId: number): Promise<void> {
+    await apiClient.delete(`/kanban/columns/${columnId}`);
+  },
+};
+
+// =============================================================================
+// 5. Задачи, чек-листы, вложения и комментарии
+// =============================================================================
+export const tasksApi = {
+  async list(params?: TaskFilterParams): Promise<TaskListResponse> {
+    const { data } = await apiClient.get<TaskListResponse>('/tasks', { params });
+    return data;
+  },
+  async getById(taskId: number): Promise<TaskDetail> {
+    const { data } = await apiClient.get<TaskDetail>(`/tasks/${taskId}`);
+    return data;
+  },
+  async create(payload: TaskCreateRequest): Promise<TaskDetail> {
+    const { data } = await apiClient.post<TaskDetail>('/tasks', payload);
+    return data;
+  },
+  async update(taskId: number, payload: TaskUpdateRequest): Promise<TaskDetail> {
+    const { data } = await apiClient.patch<TaskDetail>(`/tasks/${taskId}`, payload);
+    return data;
+  },
+  async delete(taskId: number): Promise<void> {
+    await apiClient.delete(`/tasks/${taskId}`);
+  },
+
+  // Подзадачи / чек-листы
+  async addSubtask(taskId: number, payload: SubtaskCreateRequest): Promise<Subtask> {
+    const { data } = await apiClient.post<Subtask>(`/tasks/${taskId}/checklist`, payload);
+    return data;
+  },
+  async updateSubtask(
+    taskId: number,
+    itemId: number,
+    payload: SubtaskUpdateRequest
+  ): Promise<Subtask> {
+    const { data } = await apiClient.patch<Subtask>(
+      `/tasks/${taskId}/checklist/${itemId}`,
+      payload
+    );
+    return data;
+  },
+  async deleteSubtask(taskId: number, itemId: number): Promise<void> {
+    await apiClient.delete(`/tasks/${taskId}/checklist/${itemId}`);
+  },
+
+  // Вложения
+  async uploadAttachment(taskId: number, file: File): Promise<Attachment> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await apiClient.post<Attachment>(
+      `/tasks/${taskId}/attachments`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    return data;
+  },
+  async downloadAttachment(
+    taskId: number,
+    attachmentId: number,
+    originalFilename: string
+  ): Promise<void> {
+    const response = await apiClient.get(
+      `/tasks/${taskId}/attachments/${attachmentId}/download`,
+      { responseType: 'blob' }
+    );
+    const blobUrl = window.URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = originalFilename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  },
+  async deleteAttachment(taskId: number, attachmentId: number): Promise<void> {
+    await apiClient.delete(`/tasks/${taskId}/attachments/${attachmentId}`);
+  },
+
+  // Комментарии
+  async addComment(taskId: number, body: string): Promise<Comment> {
+    const { data } = await apiClient.post<Comment>(`/tasks/${taskId}/comments`, { body });
+    return data;
+  },
+  async updateComment(taskId: number, commentId: number, body: string): Promise<Comment> {
+    const { data } = await apiClient.patch<Comment>(
+      `/tasks/${taskId}/comments/${commentId}`,
+      { body }
+    );
+    return data;
+  },
+  async deleteComment(taskId: number, commentId: number): Promise<void> {
+    await apiClient.delete(`/tasks/${taskId}/comments/${commentId}`);
+  },
+};
+
+// =============================================================================
+// 6. Календарь и Аналитика
+// =============================================================================
+export const calendarApi = {
+  async getTasks(params: CalendarFilterParams): Promise<CalendarTask[]> {
+    const { data } = await apiClient.get<CalendarTask[]>('/calendar/tasks', { params });
+    return data;
+  },
+  async quickUpdateDeadline(taskId: number, deadline: string): Promise<CalendarTask> {
+    const { data } = await apiClient.patch<CalendarTask>(
+      `/calendar/tasks/${taskId}/deadline`,
+      { deadline }
+    );
+    return data;
+  },
+};
+
+export const analyticsApi = {
+  async getEmployeesStats(params?: AnalyticsFilterParams): Promise<EmployeeAnalyticsResponse> {
+    const { data } = await apiClient.get<EmployeeAnalyticsResponse>(
+      '/analytics/employees',
+      { params }
+    );
+    return data;
+  },
+};
+
+export const settingsApi = {
+  async getBranding(): Promise<{ app_title: string }> {
+    const { data } = await apiClient.get<{ app_title: string }>('/settings/branding');
+    return data;
+  },
+  async updateBranding(appTitle: string): Promise<{ app_title: string }> {
+    const { data } = await apiClient.put<{ app_title: string }>('/settings/branding', {
+      app_title: appTitle,
+    });
+    return data;
+  },
+};

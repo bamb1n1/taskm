@@ -1,0 +1,40 @@
+# Секреты и локальные переменные окружения (шаблон .env.example оставляем)
+.env
+.env.*
+!.env.example
+
+# Офлайн-сборка и архивы Docker-образов
+offline_bundle/
+*.tar
+*.tar.gz
+*.zip
+
+# Дампы БД, бэкапы и локальные данные
+*.sql
+*.dump
+backups/
+data/
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Резервные копии патчей, IDE и системные файлы
+*.bak
+*.bak*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
