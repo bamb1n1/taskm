@@ -94,7 +94,8 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
           </p>
         ) : (
           comments.map((comment) => {
-            const canModify = isAdmin || comment.author.id === currentUserId;
+            const canEdit = comment.author.id === currentUserId;
+            const canDelete = isAdmin || comment.author.id === currentUserId;
             const isEditing = editingId === comment.id;
             return (
               <div
@@ -116,26 +117,30 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
                       </span>
                     </div>
                   </div>
-                  {canModify && !isEditing && (
+                  {(canEdit || canDelete) && !isEditing && (
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => startEdit(comment)}
-                        title="Редактировать"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onDeleteComment(comment.id)}
-                        title="Удалить"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => startEdit(comment)}
+                          title="Редактировать"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onDeleteComment(comment.id)}
+                          title="Удалить"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

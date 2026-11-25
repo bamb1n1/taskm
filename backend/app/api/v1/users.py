@@ -24,10 +24,10 @@ from app.schemas.auth import (
     RolePermissionsMatrixOut,
     RolePermissionsUpdateIn,
     UserDeleteResultOut,
+    UserDirectoryOut,
     UserOut,
     UserPermissionOverridesUpdateIn,
     UserPermissionsOut,
-    UserShortOut,
 )
 from app.services import auth_user_service
 
@@ -39,15 +39,25 @@ router = APIRouter(tags=["Пользователи и RBAC"])
 # =============================================================================
 @router.get(
     "/users/directory",
-    response_model=list[UserShortOut],
+    response_model=list[UserDirectoryOut],
     summary="Список активных сотрудников для выбора исполнителя",
 )
 async def get_users_directory(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> list[UserShortOut]:
+) -> list[UserDirectoryOut]:
     users = await auth_user_service.list_users(db, include_inactive=False)
-    return [UserShortOut.model_validate(u) for u in users]
+    return [
+        UserDirectoryOut(
+            id=u.id,
+            username=u.username,
+            full_name=u.full_name,
+            is_active=u.is_active,
+            role_code=u.role.code,
+            role_name=u.role.name,
+        )
+        for u in users
+    ]
 
 
 # =============================================================================

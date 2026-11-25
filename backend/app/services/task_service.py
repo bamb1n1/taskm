@@ -206,13 +206,26 @@ async def _resolve_tags(db: AsyncSession, tag_ids: list[int]) -> list[Tag]:
 
 
 async def _get_active_user_or_400(db: AsyncSession, user_id: int, field_label: str) -> User:
-    user = await db.get(User, user_id)
+    user = (
+        await db.execute(select(User).where(User.id == user_id).options(selectinload(User.role)))
+    ).scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{field_label} (ID={user_id}) не найден или деактивирован.",
         )
     return user
+
+
+def _ensure_valid_task_author(author_user: User, actor: User) -> None:
+    """Постановщиком задачи («От кого») может быть выбран только руководитель или администратор."""
+    if author_user.id == actor.id and not _is_privileged_actor(actor):
+        return
+    if author_user.role is None or author_user.role.code not in (RoleCode.ADMIN, RoleCode.MANAGER):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Постановщиком задачи («От кого») может быть только руководитель или администратор.",
+        )
 
 
 # =============================================================================
@@ -353,7 +366,8 @@ async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> T
             detail="Описание задачи не может быть пустым.",
         )
     author_id = payload.author_id or actor.id
-    await _get_active_user_or_400(db, author_id, "Автор задачи")
+    author_user = await _get_active_user_or_400(db, author_id, "Автор задачи")
+    _ensure_valid_task_author(author_user, actor)
     await _get_active_user_or_400(db, payload.assignee_id, "Исполнитель задачи")
 
     task_type = await db.get(TaskType, payload.task_type_id)
@@ -508,7 +522,9 @@ async def update_task(
             )
         task.description = clean_description
     if "author_id" in fields_set and payload.author_id is not None:
-        await _get_active_user_or_400(db, payload.author_id, "Автор задачи")
+        if payload.author_id != task.author_id:
+            author_user = await _get_active_user_or_400(db, payload.author_id, "Автор задачи")
+            _ensure_valid_task_author(author_user, actor)
         task.author_id = payload.author_id
     if "assignee_id" in fields_set and payload.assignee_id is not None:
         if not _is_privileged_actor(actor) and payload.assignee_id != task.assignee_id and payload.assignee_id != actor.id:
@@ -709,7 +725,11 @@ async def delete_checklist_item(db: AsyncSession, task_id: int, item_id: int, ac
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Пункт чек-листа не найден.",
         )
-    _ensure_can_modify_checklist(item.task, actor)
+    if not _is_privileged_actor(actor):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Удалять пункты чек-листа могут только руководитель или администратор.",
+        )
     await db.delete(item)
     await db.commit()
 
@@ -866,10 +886,10 @@ async def update_comment(
     ).scalar_one_or_none()
     if comment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Комментарий не найден.")
-    if not actor.is_admin and comment.author_id != actor.id:
+    if comment.author_id != actor.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Редактировать комментарий может только его автор или Администратор.",
+            detail="Редактировать комментарий может только его автор.",
         )
     clean_body = payload.body.strip()
     if not clean_body:

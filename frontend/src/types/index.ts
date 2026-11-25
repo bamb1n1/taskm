@@ -72,6 +72,8 @@ export interface UserShort {
   username: string;
   full_name: string;
   is_active: boolean;
+  role_code?: RoleCode;
+  role_name?: string;
 }
 
 export interface User {

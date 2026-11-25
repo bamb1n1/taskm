@@ -94,6 +94,12 @@ class UserShortOut(BaseModel):
     is_active: bool
 
 
+class UserDirectoryOut(UserShortOut):
+    """Элемент справочника сотрудников с ролью."""
+    role_code: RoleCode
+    role_name: str
+
+
 class UserOut(BaseModel):
     """Полный профиль пользователя."""
     model_config = ConfigDict(from_attributes=True)

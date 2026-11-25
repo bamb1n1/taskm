@@ -21,6 +21,7 @@ interface ChecklistSectionProps {
   draftItems: LocalChecklistDraft[];
   isTaskClosedWithChecklistLock: boolean;
   canModify?: boolean;
+  canDelete?: boolean;
   busy?: boolean;
   onAddItem: (title: string) => Promise<boolean | void> | boolean | void;
   onToggleItem: (item: Subtask) => Promise<void> | void;
@@ -34,6 +35,7 @@ export const ChecklistSection: React.FC<ChecklistSectionProps> = ({
   draftItems,
   isTaskClosedWithChecklistLock,
   canModify = true,
+  canDelete = true,
   busy = false,
   onAddItem,
   onToggleItem,
@@ -187,7 +189,7 @@ export const ChecklistSection: React.FC<ChecklistSectionProps> = ({
                     )}
                   </div>
                 </button>
-                {canModify && (
+                {canDelete && (
                   <button
                     type="button"
                     disabled={busy}

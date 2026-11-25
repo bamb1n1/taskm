@@ -650,6 +650,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 draftItems={draftChecklist}
                 isTaskClosedWithChecklistLock={Boolean(task?.status.requires_completed_checklist)}
                 canModify={canModifyChecklist}
+                canDelete={isAdmin || isManager}
                 busy={subBusy || isSaving}
                 onAddItem={handleAddChecklist}
                 onToggleItem={handleToggleChecklist}
@@ -870,12 +871,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   onChange={(e) => setAuthorId(Number(e.target.value))}
                   className="input-base"
                 >
-                  {(canAssignOthers || !isCreateMode
-                    ? users
-                    : user
-                      ? [{ id: user.id, full_name: user.full_name }]
-                      : []
-                  ).map((u) => (
+                  {(() => {
+                    if (!canAssignOthers && isCreateMode) {
+                      return user ? [{ id: user.id, full_name: user.full_name }] : [];
+                    }
+                    const privileged = users.filter(
+                      (u) => u.role_code === 'admin' || u.role_code === 'manager'
+                    );
+                    if (task && !privileged.some((u) => u.id === task.author.id)) {
+                      return [task.author, ...privileged];
+                    }
+                    return privileged;
+                  })().map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name}
                     </option>

@@ -1,68 +1,71 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
-  Calendar,
-  CheckSquare,
-  ChevronDown,
-  ChevronRight,
+  AlertTriangle,
+  ArrowRight,
   Plus,
   Search,
   Users,
   X,
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
-import { tasksApi } from '../api/endpoints';
+import { kanbanApi, tasksApi, usersApi } from '../api/endpoints';
 import { useAuth } from '../context/AuthContext';
-import type { Task, UserShort } from '../types';
+import type { Column, Task, TaskPriority, UserShort } from '../types';
 import {
   PRIORITY_CONFIG,
-  compareTasksByDeadline,
   extractSurname,
-  formatTaskStartDate,
   getDeadlineMeta,
   getInitials,
 } from '../utils/taskHelpers';
 
 export interface EmployeeTasksPageProps {
-  onSelectTask: (taskId: number) => void;
+  onSelectTask?: (taskId: number) => void;
   onCreateTask?: () => void;
   refreshKey?: number;
 }
 
-interface EmployeeTaskGroup {
-  assignee: UserShort;
+interface EmployeeSummary {
+  user: UserShort;
   surname: string;
-  tasks: Task[];
+  openTotal: number;
   overdueCount: number;
+  byStatus: Array<{ id: number; name: string; color: string; count: number }>;
+  byPriority: Record<TaskPriority, number>;
 }
 
+const PRIORITY_ORDER: TaskPriority[] = ['critical', 'high', 'medium', 'low'];
+
 export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
-  onSelectTask,
   onCreateTask,
   refreshKey = 0,
 }) => {
+  const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canCreateTask = hasPermission('task:create');
 
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [users, setUsers] = useState<UserShort[]>([]);
+  const [columns, setColumns] = useState<Column[]>([]);
+  const [openTasks, setOpenTasks] = useState<Task[]>([]);
   const [search, setSearch] = useState('');
-  const [hideClosed, setHideClosed] = useState(false);
-  const [showAllClosed, setShowAllClosed] = useState(false);
-  const [collapsedIds, setCollapsedIds] = useState<Record<number, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAllTasks = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
+      const [usersData, colsData] = await Promise.all([
+        usersApi.getDirectory(),
+        kanbanApi.listColumns(),
+      ]);
       const collected: Task[] = [];
       const pageSize = 200;
       let offset = 0;
       while (true) {
         const res = await tasksApi.list({
-          is_closed: hideClosed ? false : undefined,
-          include_old_closed: showAllClosed ? true : undefined,
+          is_closed: false,
           limit: pageSize,
           offset,
         });
@@ -72,80 +75,95 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
         }
         offset += pageSize;
       }
-      setTasks(collected);
+      setUsers(usersData);
+      setColumns(colsData.filter((c) => !c.is_closed));
+      setOpenTasks(collected);
     } catch (err) {
       setError(
-        extractApiErrorMessage(err, 'Не удалось загрузить список задач по сотрудникам.')
+        extractApiErrorMessage(err, 'Не удалось загрузить сводку задач по сотрудникам.')
       );
     } finally {
       setIsLoading(false);
     }
-  }, [hideClosed, showAllClosed]);
+  }, []);
 
   useEffect(() => {
-    loadAllTasks();
-  }, [loadAllTasks, refreshKey]);
+    loadData();
+  }, [loadData, refreshKey]);
 
-  // Группировка по фамилии исполнителя + сортировка задач внутри группы по дедлайну
-  const groups = useMemo<EmployeeTaskGroup[]>(() => {
+  const summaries = useMemo<EmployeeSummary[]>(() => {
+    const tasksByUser = new Map<number, Task[]>();
+    for (const t of openTasks) {
+      const list = tasksByUser.get(t.assignee.id) ?? [];
+      list.push(t);
+      tasksByUser.set(t.assignee.id, list);
+    }
+
     const query = search.trim().toLowerCase();
-    const filtered = query
-      ? tasks.filter(
-          (t) =>
-            t.assignee.full_name.toLowerCase().includes(query) ||
-            t.title.toLowerCase().includes(query) ||
-            t.task_type.name.toLowerCase().includes(query)
-        )
-      : tasks;
-
-    const map = new Map<number, EmployeeTaskGroup>();
-    for (const task of filtered) {
-      const uid = task.assignee.id;
-      let group = map.get(uid);
-      if (!group) {
-        group = {
-          assignee: task.assignee,
-          surname: extractSurname(task.assignee.full_name),
-          tasks: [],
-          overdueCount: 0,
+    const list: EmployeeSummary[] = users
+      .filter((u) => {
+        if (!query) return true;
+        return (
+          u.full_name.toLowerCase().includes(query) ||
+          u.username.toLowerCase().includes(query) ||
+          (u.role_name ?? '').toLowerCase().includes(query)
+        );
+      })
+      .map((u) => {
+        const userTasks = tasksByUser.get(u.id) ?? [];
+        const statusCounts = new Map<number, number>();
+        const byPriority: Record<TaskPriority, number> = {
+          critical: 0,
+          high: 0,
+          medium: 0,
+          low: 0,
         };
-        map.set(uid, group);
-      }
-      group.tasks.push(task);
-      if (getDeadlineMeta(task.deadline, task.status.is_closed).isOverdue) {
-        group.overdueCount += 1;
-      }
-    }
-    const result = Array.from(map.values());
-    // Сортируем сотрудников по фамилии (русская локаль)
-    result.sort((a, b) => {
-      const surnameCmp = a.surname.localeCompare(b.surname, 'ru', { sensitivity: 'base' });
-      if (surnameCmp !== 0) return surnameCmp;
-      return a.assignee.full_name.localeCompare(b.assignee.full_name, 'ru', {
-        sensitivity: 'base',
-      });
-    });
-    // Внутри каждой группы сортируем задачи строго по дате выполнения (дедлайну)
-    for (const group of result) {
-      group.tasks.sort(compareTasksByDeadline);
-    }
-    return result;
-  }, [tasks, search]);
+        let overdueCount = 0;
 
-  const toggleGroup = (userId: number) => {
-    setCollapsedIds((prev) => ({ ...prev, [userId]: !prev[userId] }));
-  };
+        for (const t of userTasks) {
+          statusCounts.set(t.status.id, (statusCounts.get(t.status.id) ?? 0) + 1);
+          byPriority[t.priority] = (byPriority[t.priority] ?? 0) + 1;
+          if (getDeadlineMeta(t.deadline, false).isOverdue) {
+            overdueCount += 1;
+          }
+        }
+
+        const byStatus = columns
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            color: c.color_hex || '#64748B',
+            count: statusCounts.get(c.id) ?? 0,
+          }))
+          .filter((item) => item.count > 0);
+
+        return {
+          user: u,
+          surname: extractSurname(u.full_name),
+          openTotal: userTasks.length,
+          overdueCount,
+          byStatus,
+          byPriority,
+        };
+      });
+
+    list.sort((a, b) => {
+      const cmp = a.surname.localeCompare(b.surname, 'ru', { sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      return a.user.full_name.localeCompare(b.user.full_name, 'ru', { sensitivity: 'base' });
+    });
+    return list;
+  }, [users, columns, openTasks, search]);
 
   return (
     <div className="space-y-5">
-      {/* Заголовок страницы */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
             Задачи по сотрудникам
           </h1>
           <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Группировка по фамилии исполнителя с сортировкой по дате выполнения
+            Сводка открытых задач по разделам и важности — нажмите на сотрудника, чтобы открыть его список задач
           </p>
         </div>
         {canCreateTask && (
@@ -156,7 +174,6 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
         )}
       </div>
 
-      {/* Панель поиска и переключатель скрытия закрытых */}
       <div className="card-surface flex items-center justify-between gap-4 p-3.5">
         <div className="relative max-w-md flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
@@ -164,7 +181,7 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Поиск по фамилии, задаче или типу..."
+            placeholder="Поиск сотрудника по ФИО, логину или роли..."
             className="input-base pl-10 pr-9"
           />
           {search && (
@@ -178,33 +195,8 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
-            <input
-              type="checkbox"
-              checked={showAllClosed}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setShowAllClosed(checked);
-                if (checked) setHideClosed(false);
-              }}
-              className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
-            />
-            <span>Открыть все закрытые задачи (старше 2 недель)</span>
-          </label>
-          <label className="flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
-            <input
-              type="checkbox"
-              checked={hideClosed}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setHideClosed(checked);
-                if (checked) setShowAllClosed(false);
-              }}
-              className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
-            />
-            <span>Скрыть закрытые задачи</span>
-          </label>
+        <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+          Сотрудников: {summaries.length}
         </div>
       </div>
 
@@ -215,168 +207,114 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
         </div>
       )}
 
-      {/* Список групп по фамилиям */}
       {isLoading ? (
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
               className="h-44 animate-pulse rounded-2xl border border-neutral-200/80 bg-white dark:border-neutral-800 dark:bg-surface-dark"
             />
           ))}
         </div>
-      ) : groups.length === 0 ? (
+      ) : summaries.length === 0 ? (
         <div className="card-surface flex flex-col items-center justify-center py-20 text-center">
           <Users className="mb-3 h-10 w-10 text-neutral-300 dark:text-neutral-600" />
           <p className="text-base font-medium text-neutral-700 dark:text-neutral-300">
-            Задачи не найдены
-          </p>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Измените параметры поиска или создайте новую задачу
+            Сотрудники не найдены
           </p>
         </div>
       ) : (
-        <div className="space-y-5">
-          {groups.map((group) => {
-            const isCollapsed = Boolean(collapsedIds[group.assignee.id]);
-            return (
-              <section key={group.assignee.id} className="card-surface overflow-hidden">
-                {/* Заголовок сотрудника */}
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.assignee.id)}
-                  className="flex w-full items-center justify-between gap-4 border-b border-neutral-200/70 bg-neutral-50/70 px-6 py-4 text-left transition-colors hover:bg-neutral-100/70 dark:border-neutral-800 dark:bg-surface-darkSubtle/60 dark:hover:bg-neutral-800/70"
-                >
-                  <div className="flex items-center gap-3.5">
-                    {isCollapsed ? (
-                      <ChevronRight className="h-5 w-5 text-neutral-400" />
-                    ) : (
-                      <ChevronDown className="h-5 w-5 text-neutral-400" />
-                    )}
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">
-                      {getInitials(group.assignee.full_name)}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {summaries.map((item) => (
+            <button
+              key={item.user.id}
+              type="button"
+              onClick={() => navigate(`/by-employees/${item.user.id}`)}
+              className="card-surface group flex flex-col gap-4 p-5 text-left transition-all hover:border-accent/60 hover:shadow-md dark:hover:border-accent-dark/60"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">
+                    {getInitials(item.user.full_name)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-base font-semibold text-neutral-900 group-hover:text-accent dark:text-white dark:group-hover:text-accent-dark">
+                      {item.user.full_name}
                     </div>
-                    <div>
-                      <div className="text-base font-semibold text-neutral-900 dark:text-white">
-                        {group.assignee.full_name}
-                      </div>
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                        @{group.assignee.username}
-                      </div>
+                    <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                      @{item.user.username}
+                      {item.user.role_name ? ` • ${item.user.role_name}` : ''}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    {group.overdueCount > 0 && (
-                      <span className="rounded-lg bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                        Просрочено: {group.overdueCount}
-                      </span>
-                    )}
-                    <span className="rounded-lg bg-neutral-200/80 px-3 py-1 text-xs font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
-                      Задач: {group.tasks.length}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {item.overdueCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {item.overdueCount}
                     </span>
-                  </div>
-                </button>
+                  )}
+                  <span className="rounded-lg bg-neutral-100 px-2.5 py-1 text-xs font-semibold tabular-nums text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
+                    Открыто: {item.openTotal}
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-neutral-400 transition-transform group-hover:translate-x-0.5 group-hover:text-accent dark:group-hover:text-accent-dark" />
+                </div>
+              </div>
 
-                {/* Таблица задач сотрудника (отсортирована по дедлайну) */}
-                {!isCollapsed && (
-                  <div className="divide-y divide-neutral-100 dark:divide-neutral-800/80">
-                    {group.tasks.map((task) => {
-                      const priority = PRIORITY_CONFIG[task.priority];
-                      const deadlineMeta = getDeadlineMeta(task.deadline, task.status.is_closed);
-                      const startDateLabel = formatTaskStartDate(task);
-                      return (
-                        <div
-                          key={task.id}
-                          onClick={() => onSelectTask(task.id)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              onSelectTask(task.id);
-                            }
-                          }}
-                          className="grid cursor-pointer grid-cols-[1fr_180px_130px_110px_190px] items-center gap-4 px-6 py-4 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/50"
+              {item.openTotal === 0 ? (
+                <div className="rounded-xl bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-500 dark:bg-surface-darkSubtle/60 dark:text-neutral-400">
+                  Нет открытых задач
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400 dark:text-neutral-500">
+                      По разделам
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.byStatus.map((st) => (
+                        <span
+                          key={st.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200/80 bg-neutral-50 px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-700/80 dark:bg-surface-darkSubtle dark:text-neutral-200"
                         >
-                          {/* Заголовок + тип задачи */}
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2.5">
-                              <span
-                                className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium"
-                                style={{
-                                  backgroundColor: `${task.task_type.color_hex}18`,
-                                  color: task.task_type.color_hex,
-                                }}
-                              >
-                                <span
-                                  className="h-1.5 w-1.5 rounded-full"
-                                  style={{ backgroundColor: task.task_type.color_hex }}
-                                />
-                                {task.task_type.name}
-                              </span>
-                              <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
-                                {task.title}
-                              </span>
-                            </div>
-                            <div className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                              От: {task.author.full_name} • Начало: {startDateLabel}
-                            </div>
-                          </div>
-                          {/* Статус */}
-                          <div className="flex items-center">
-                            <span className="inline-flex max-w-full items-center gap-2 truncate rounded-lg border border-neutral-200/80 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-200">
-                              <span
-                                className="h-2 w-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: task.status.color_hex || '#64748B' }}
-                              />
-                              <span className="truncate">{task.status.name}</span>
-                            </span>
-                          </div>
-                          {/* Приоритет */}
-                          <div>
-                            <span
-                              className={[
-                                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium',
-                                priority.badgeClass,
-                              ].join(' ')}
-                            >
-                              <span
-                                className={['h-1.5 w-1.5 rounded-full', priority.dotClass].join(' ')}
-                              />
-                              {priority.label}
-                            </span>
-                          </div>
-                          {/* Подзадачи */}
-                          <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                            {task.checklist_total > 0 ? (
-                              <span className="inline-flex items-center gap-1.5 tabular-nums">
-                                <CheckSquare className="h-3.5 w-3.5" />
-                                {task.checklist_completed}/{task.checklist_total}
-                              </span>
-                            ) : (
-                              <span>—</span>
-                            )}
-                          </div>
-                          {/* Дедлайн */}
-                          <div className="flex justify-end">
-                            <span
-                              className={[
-                                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium tabular-nums',
-                                deadlineMeta.badgeClass,
-                              ].join(' ')}
-                            >
-                              <Calendar className="h-3.5 w-3.5 shrink-0" />
-                              {deadlineMeta.label}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          <span>{st.name}:</span>
+                          <span className="font-semibold tabular-nums">{st.count}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                )}
-              </section>
-            );
-          })}
+
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400 dark:text-neutral-500">
+                      По важности
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRIORITY_ORDER.filter((p) => item.byPriority[p] > 0).map((p) => {
+                        const meta = PRIORITY_CONFIG[p];
+                        return (
+                          <span
+                            key={p}
+                            className={[
+                              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium',
+                              meta.badgeClass,
+                            ].join(' ')}
+                          >
+                            <span className={['h-1.5 w-1.5 rounded-full', meta.dotClass].join(' ')} />
+                            <span>{meta.label}:</span>
+                            <span className="font-semibold tabular-nums">{item.byPriority[p]}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </button>
+          ))}
         </div>
       )}
     </div>

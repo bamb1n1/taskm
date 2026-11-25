@@ -6,6 +6,7 @@ import { useAuth } from './context/AuthContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { BoardPage } from './pages/BoardPage';
 import { CalendarPage } from './pages/CalendarPage';
+import { EmployeeDetailTasksPage } from './pages/EmployeeDetailTasksPage';
 import { EmployeeTasksPage } from './pages/EmployeeTasksPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyTasksPage } from './pages/MyTasksPage';
@@ -105,6 +106,16 @@ export const App: React.FC = () => {
             path="by-employees"
             element={
               <EmployeeTasksPage
+                onSelectTask={openTask}
+                onCreateTask={() => openCreateTask()}
+                refreshKey={refreshKey}
+              />
+            }
+          />
+          <Route
+            path="by-employees/:userId"
+            element={
+              <EmployeeDetailTasksPage
                 onSelectTask={openTask}
                 onCreateTask={() => openCreateTask()}
                 refreshKey={refreshKey}
