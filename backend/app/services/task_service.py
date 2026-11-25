@@ -10,12 +10,12 @@
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -150,6 +150,7 @@ def _apply_task_filters(
     priority: Optional[TaskPriority] = None,
     tag_ids: Optional[list[int]] = None,
     is_closed: Optional[bool] = None,
+    include_old_closed: bool = False,
     deadline_from: Optional[date] = None,
     deadline_to: Optional[date] = None,
 ):
@@ -174,6 +175,14 @@ def _apply_task_filters(
     if is_closed is not None:
         stmt = stmt.join(TaskStatus, Task.status_id == TaskStatus.id).where(
             TaskStatus.is_closed.is_(is_closed)
+        )
+    if not include_old_closed:
+        cutoff = utc_now_naive() - timedelta(days=14)
+        stmt = stmt.where(
+            ~and_(
+                Task.status.has(TaskStatus.is_closed.is_(True)),
+                func.coalesce(Task.closed_at, Task.updated_at) < cutoff,
+            )
         )
     if tag_ids:
         # Задача должна содержать хотя бы один из указанных тегов (без дубликатов строк)
@@ -269,6 +278,7 @@ async def list_tasks(
     priority: Optional[TaskPriority] = None,
     tag_ids: Optional[list[int]] = None,
     is_closed: Optional[bool] = None,
+    include_old_closed: bool = False,
     deadline_from: Optional[date] = None,
     deadline_to: Optional[date] = None,
     limit: int = 50,
@@ -286,6 +296,7 @@ async def list_tasks(
         priority=priority,
         tag_ids=tag_ids,
         is_closed=is_closed,
+        include_old_closed=include_old_closed,
         deadline_from=deadline_from,
         deadline_to=deadline_to,
     )
@@ -308,6 +319,7 @@ async def list_tasks(
         priority=priority,
         tag_ids=tag_ids,
         is_closed=is_closed,
+        include_old_closed=include_old_closed,
         deadline_from=deadline_from,
         deadline_to=deadline_to,
     )
@@ -323,11 +335,17 @@ async def list_tasks(
 async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> TaskDetailOut:
     """Создает новую задачу с проверкой справочников, WIP-лимита и прав на закрытый статус."""
     ensure_permission(actor, PermissionCode.TASK_CREATE)
-    if not _is_privileged_actor(actor) and payload.assignee_id != actor.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Пользователь может назначать задачи только самому себе.",
-        )
+    if not _is_privileged_actor(actor):
+        if payload.assignee_id != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Пользователь может назначать задачи только самому себе.",
+            )
+        if payload.author_id is not None and payload.author_id != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Выбирать постановщика задачи может только руководитель или администратор.",
+            )
     clean_description = sanitize_rich_html(payload.description)
     if not strip_html_to_text(clean_description).strip():
         raise HTTPException(

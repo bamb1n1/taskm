@@ -41,8 +41,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
 
   const navItems = useMemo<NavItem[]>(
     () => [
-      { to: '/board', label: 'Канбан-доска', icon: Kanban, visible: true },
       { to: '/my-tasks', label: 'Мои задачи', icon: CheckSquare, visible: true },
+      { to: '/board', label: 'Канбан-доска', icon: Kanban, visible: true },
       { to: '/by-employees', label: 'Задачи по сотрудникам', icon: Users, visible: true },
       { to: '/calendar', label: 'Календарь', icon: CalendarDays, visible: true },
       { to: '/analytics', label: 'Аналитика', icon: BarChart3, visible: true },

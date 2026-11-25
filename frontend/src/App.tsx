@@ -80,7 +80,7 @@ export const App: React.FC = () => {
             </RequireAuth>
           }
         >
-          <Route index element={<Navigate to="/board" replace />} />
+          <Route index element={<Navigate to="/my-tasks" replace />} />
           <Route
             path="board"
             element={
@@ -131,7 +131,7 @@ export const App: React.FC = () => {
             }
           />
         </Route>
-        <Route path="*" element={<Navigate to="/board" replace />} />
+        <Route path="*" element={<Navigate to="/my-tasks" replace />} />
       </Routes>
 
       {/* Единое модальное окно задачи, доступное со всех экранов */}

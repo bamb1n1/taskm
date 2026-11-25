@@ -125,6 +125,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     if (!isOpen) return;
     let active = true;
     setIsLoading(true);
+    setIsSaving(false);
+    setSubBusy(false);
     setError(null);
     setDraftChecklist([]);
     setPendingFiles([]);
@@ -253,7 +255,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         const created = await tasksApi.create({
           title: title.trim(),
           description: description.trim(),
-          author_id: authorId || undefined,
+          author_id: canAssignOthers ? (authorId || undefined) : (user?.id ?? undefined),
           assignee_id: canAssignOthers ? assigneeId : (user?.id ?? assigneeId),
           priority,
           task_type_id: taskTypeId,
@@ -312,6 +314,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       onClose();
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Не удалось удалить задачу.'));
+    } finally {
       setIsSaving(false);
     }
   };
@@ -846,16 +849,33 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   >
                     От кого задача
                   </label>
-                  {!canEditFields && <Lock className="h-3.5 w-3.5 text-neutral-400" />}
+                  {(!canEditFields || !canAssignOthers) && (
+                    <span
+                      title={
+                        !canAssignOthers
+                          ? 'Выбирать постановщика может только руководитель или администратор'
+                          : 'Заблокировано'
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-400"
+                    >
+                      <Lock className="h-3 w-3" />
+                      {!canAssignOthers && isCreateMode ? 'Только вы' : ''}
+                    </span>
+                  )}
                 </div>
                 <select
                   id="task-author-select"
-                  value={authorId}
-                  disabled={!canEditFields || isSaving}
+                  value={canAssignOthers || !isCreateMode ? authorId : (user?.id ?? authorId)}
+                  disabled={!canEditFields || !canAssignOthers || isSaving}
                   onChange={(e) => setAuthorId(Number(e.target.value))}
                   className="input-base"
                 >
-                  {users.map((u) => (
+                  {(canAssignOthers || !isCreateMode
+                    ? users
+                    : user
+                      ? [{ id: user.id, full_name: user.full_name }]
+                      : []
+                  ).map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name}
                     </option>

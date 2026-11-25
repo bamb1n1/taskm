@@ -76,7 +76,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   });
-  const [includeClosed, setIncludeClosed] = useState(true);
+  const [includeClosed, setIncludeClosed] = useState(false);
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

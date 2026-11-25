@@ -299,6 +299,7 @@ export interface TaskFilterParams {
   priority?: TaskPriority;
   tag_ids?: number[];
   is_closed?: boolean;
+  include_old_closed?: boolean;
   deadline_from?: string;
   deadline_to?: string;
   limit?: number;

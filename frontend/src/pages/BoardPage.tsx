@@ -49,7 +49,7 @@ export const BoardPage: React.FC<BoardPageProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false);
-  const [expandedClosedColumns, setExpandedClosedColumns] = useState<Record<number, boolean>>({});
+  const [expandedColumns, setExpandedColumns] = useState<Record<number, boolean>>({});
 
   // Состояние HTML5 Drag-and-Drop
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -397,13 +397,13 @@ export const BoardPage: React.FC<BoardPageProps> = ({
                   return dateB.localeCompare(dateA) || b.id - a.id;
                 })
               : column.tasks;
-            const isExpanded = Boolean(expandedClosedColumns[column.id]);
-            const hiddenClosedCount =
-              column.is_closed && !isExpanded && orderedTasks.length > 10
+            const isExpanded = Boolean(expandedColumns[column.id]);
+            const hiddenCount =
+              !isExpanded && orderedTasks.length > 10
                 ? orderedTasks.length - 10
                 : 0;
             const visibleTasks =
-              hiddenClosedCount > 0 ? orderedTasks.slice(0, 10) : orderedTasks;
+              hiddenCount > 0 ? orderedTasks.slice(0, 10) : orderedTasks;
             return (
               <section
                 key={column.id}
@@ -492,11 +492,11 @@ export const BoardPage: React.FC<BoardPageProps> = ({
                           onDragOverCard={handleDragOverCard}
                         />
                       ))}
-                      {column.is_closed && orderedTasks.length > 10 && (
+                      {orderedTasks.length > 10 && (
                         <button
                           type="button"
                           onClick={() =>
-                            setExpandedClosedColumns((prev) => ({
+                            setExpandedColumns((prev) => ({
                               ...prev,
                               [column.id]: !prev[column.id],
                             }))
@@ -504,8 +504,8 @@ export const BoardPage: React.FC<BoardPageProps> = ({
                           className="flex h-10 w-full items-center justify-center rounded-xl border border-neutral-200/90 bg-white text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-dark dark:text-neutral-200 dark:hover:bg-neutral-800"
                         >
                           {isExpanded
-                            ? 'Свернуть до последних 10'
-                            : `Показать все (ещё ${hiddenClosedCount})`}
+                            ? 'Свернуть до 10'
+                            : `Показать все (ещё ${hiddenCount})`}
                         </button>
                       )}
                     </>

@@ -47,6 +47,7 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
   const [tasks, setTasks] = useState<Task[]>([]);
   const [search, setSearch] = useState('');
   const [hideClosed, setHideClosed] = useState(false);
+  const [showAllClosed, setShowAllClosed] = useState(false);
   const [collapsedIds, setCollapsedIds] = useState<Record<number, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +62,7 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
       while (true) {
         const res = await tasksApi.list({
           is_closed: hideClosed ? false : undefined,
+          include_old_closed: showAllClosed ? true : undefined,
           limit: pageSize,
           offset,
         });
@@ -78,7 +80,7 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [hideClosed]);
+  }, [hideClosed, showAllClosed]);
 
   useEffect(() => {
     loadAllTasks();
@@ -176,15 +178,34 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
             </button>
           )}
         </div>
-        <label className="flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
-          <input
-            type="checkbox"
-            checked={hideClosed}
-            onChange={(e) => setHideClosed(e.target.checked)}
-            className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
-          />
-          <span>Скрыть закрытые задачи</span>
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
+            <input
+              type="checkbox"
+              checked={showAllClosed}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setShowAllClosed(checked);
+                if (checked) setHideClosed(false);
+              }}
+              className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
+            />
+            <span>Открыть все закрытые задачи (старше 2 недель)</span>
+          </label>
+          <label className="flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-4 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
+            <input
+              type="checkbox"
+              checked={hideClosed}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setHideClosed(checked);
+                if (checked) setShowAllClosed(false);
+              }}
+              className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
+            />
+            <span>Скрыть закрытые задачи</span>
+          </label>
+        </div>
       </div>
 
       {error && (

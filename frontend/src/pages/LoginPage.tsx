@@ -17,7 +17,7 @@ export const LoginPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const from =
-    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/board';
+    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/my-tasks';
 
   if (isAuthenticated) {
     return <Navigate to={from} replace />;
