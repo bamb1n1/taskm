@@ -384,6 +384,10 @@ export const dutyApi = {
   },
   async listHandovers(params?: {
     status?: DutyHandoverStatus;
+    from_user_id?: number;
+    to_user_id?: number;
+    date_from?: string;
+    date_to?: string;
     limit?: number;
     offset?: number;
   }): Promise<DutyHandoverListResponse> {

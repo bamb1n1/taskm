@@ -12,6 +12,7 @@ import {
   Shield,
   ShieldAlert,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
 import { dutyApi } from '../api/endpoints';
@@ -84,6 +85,10 @@ export const DutyPage: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<DutyHandoverStatus | ''>('');
+  const [fromUserId, setFromUserId] = useState<number | ''>('');
+  const [toUserId, setToUserId] = useState<number | ''>('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -102,6 +107,10 @@ export const DutyPage: React.FC = () => {
         dutyApi.getState(),
         dutyApi.listHandovers({
           status: statusFilter || undefined,
+          from_user_id: fromUserId === '' ? undefined : fromUserId,
+          to_user_id: toUserId === '' ? undefined : toUserId,
+          date_from: dateFrom || undefined,
+          date_to: dateTo || undefined,
           limit: PAGE_SIZE,
           offset: (page - 1) * PAGE_SIZE,
         }),
@@ -114,7 +123,7 @@ export const DutyPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [page, statusFilter]);
+  }, [page, statusFilter, fromUserId, toUserId, dateFrom, dateTo]);
 
   useEffect(() => {
     loadAll();
@@ -270,24 +279,100 @@ export const DutyPage: React.FC = () => {
       )}
 
       <div className="card-surface overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/80 px-6 py-4 dark:border-neutral-800">
-          <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
-            Журнал передач дежурства ({total})
-          </h2>
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as DutyHandoverStatus | '');
-              setPage(1);
-            }}
-            className="input-base h-10 w-[230px]"
-          >
-            <option value="">Все статусы</option>
-            <option value="submitted">Ожидает принятия</option>
-            <option value="accepted">Передано, не разрешено</option>
-            <option value="approved">Разрешено</option>
-            <option value="cancelled">Отозвано</option>
-          </select>
+        <div className="space-y-3 border-b border-neutral-200/80 px-6 py-4 dark:border-neutral-800">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Журнал передач дежурства ({total})
+            </h2>
+            {(statusFilter || fromUserId !== '' || toUserId !== '' || dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('');
+                  setFromUserId('');
+                  setToUserId('');
+                  setDateFrom('');
+                  setDateTo('');
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Сбросить фильтры</span>
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <select
+              value={fromUserId}
+              onChange={(e) => {
+                setFromUserId(e.target.value ? Number(e.target.value) : '');
+                setPage(1);
+              }}
+              aria-label="Кто сдал"
+              className="input-base h-10"
+            >
+              <option value="">Кто сдал: все</option>
+              {(state?.eligible_users ?? []).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={toUserId}
+              onChange={(e) => {
+                setToUserId(e.target.value ? Number(e.target.value) : '');
+                setPage(1);
+              }}
+              aria-label="Кто принял"
+              className="input-base h-10"
+            >
+              <option value="">Кто принял: все</option>
+              {(state?.eligible_users ?? []).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              title="Дата с"
+              aria-label="Дата с"
+              className="input-base h-10"
+            />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              title="Дата по"
+              aria-label="Дата по"
+              className="input-base h-10"
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as DutyHandoverStatus | '');
+                setPage(1);
+              }}
+              aria-label="Статус"
+              className="input-base h-10"
+            >
+              <option value="">Все статусы</option>
+              <option value="submitted">Ожидает принятия</option>
+              <option value="accepted">Передано, не разрешено</option>
+              <option value="approved">Разрешено</option>
+              <option value="cancelled">Отозвано</option>
+            </select>
+          </div>
         </div>
 
         {isLoading ? (

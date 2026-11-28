@@ -621,9 +621,35 @@ async def list_handovers(
     db: AsyncSession,
     *,
     status_filter: Optional[DutyHandoverStatus] = None,
+    from_user_id: Optional[int] = None,
+    to_user_id: Optional[int] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
     limit: int = 10,
     offset: int = 0,
 ) -> DutyHandoverListResponseOut:
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Дата начала периода не может быть позже даты окончания.",
+        )
+
+    conditions = []
+    if status_filter is not None:
+        conditions.append(DutyHandover.status == status_filter)
+    if from_user_id is not None:
+        conditions.append(DutyHandover.from_user_id == from_user_id)
+    if to_user_id is not None:
+        conditions.append(DutyHandover.to_user_id == to_user_id)
+    if date_from is not None:
+        start_dt = datetime.combine(date_from, time.min)
+        conditions.append(
+            func.coalesce(DutyHandover.shift_ended_at, DutyHandover.shift_started_at) >= start_dt
+        )
+    if date_to is not None:
+        end_dt = datetime.combine(date_to, time.max)
+        conditions.append(DutyHandover.shift_started_at <= end_dt)
+
     count_stmt = select(func.count(DutyHandover.id))
     stmt = (
         select(DutyHandover)
@@ -637,9 +663,9 @@ async def list_handovers(
         .limit(limit)
         .offset(offset)
     )
-    if status_filter is not None:
-        count_stmt = count_stmt.where(DutyHandover.status == status_filter)
-        stmt = stmt.where(DutyHandover.status == status_filter)
+    for cond in conditions:
+        count_stmt = count_stmt.where(cond)
+        stmt = stmt.where(cond)
 
     total = (await db.execute(count_stmt)).scalar_one()
     rows = list((await db.execute(stmt)).scalars().all())

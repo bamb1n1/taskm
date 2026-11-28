@@ -73,12 +73,25 @@ async def update_template(
 @router.get("/handovers", response_model=DutyHandoverListResponseOut, summary="Журнал передач (пагинация по 10)")
 async def list_handovers(
     status_filter: Optional[DutyHandoverStatus] = Query(default=None, alias="status"),
+    from_user_id: Optional[int] = Query(default=None, description="Кто сдал дежурство"),
+    to_user_id: Optional[int] = Query(default=None, description="Кто принял дежурство"),
+    date_from: Optional[date] = Query(default=None, description="Дата начала периода (YYYY-MM-DD)"),
+    date_to: Optional[date] = Query(default=None, description="Дата окончания периода (YYYY-MM-DD)"),
     limit: int = Query(default=10, ge=1, le=50),
     offset: int = Query(default=0, ge=0),
     _: User = Depends(require_duty_access),
     db: AsyncSession = Depends(get_db),
 ) -> DutyHandoverListResponseOut:
-    return await duty_service.list_handovers(db, status_filter=status_filter, limit=limit, offset=offset)
+    return await duty_service.list_handovers(
+        db,
+        status_filter=status_filter,
+        from_user_id=from_user_id,
+        to_user_id=to_user_id,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("/handovers", response_model=DutyHandoverDetailOut, status_code=status.HTTP_201_CREATED, summary="Сдать дежурство")
