@@ -56,6 +56,21 @@ if [[ -f "SHA256SUMS" ]] && command -v sha256sum >/dev/null 2>&1; then
   ok "Целостность файлов подтверждена."
 fi
 
+# 3.5. Автоматическое резервное копирование БД перед обновлением (если tm_mysql уже запущен)
+if [[ "$(docker inspect -f '{{.State.Running}}' tm_mysql 2>/dev/null || echo false)" == "true" ]]; then
+  BACKUP_FILE="${SCRIPT_DIR}/db_backup_$(date +%F_%H-%M-%S).sql"
+  log "Создание резервной копии БД перед обновлением: ${BACKUP_FILE}..."
+  if docker-compose exec -T db sh -c 'mysqldump --single-transaction --routines --triggers -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' > "${BACKUP_FILE}" && [[ -s "${BACKUP_FILE}" ]]; then
+    chmod 600 "${BACKUP_FILE}"
+    ok "Резервная копия БД сохранена: ${BACKUP_FILE}"
+  else
+    rm -f "${BACKUP_FILE}"
+    fail "Не удалось создать резервную копию БД! Обновление остановлено для сохранности данных."
+  fi
+else
+  log "Контейнер tm_mysql не запущен — пропуск резервного копирования БД (первый запуск)."
+fi
+
 # 4. Загрузка Docker-образов из архива
 log "Загрузка Docker-образов из ${ARCHIVE_NAME}..."
 docker load -i "${ARCHIVE_NAME}"
