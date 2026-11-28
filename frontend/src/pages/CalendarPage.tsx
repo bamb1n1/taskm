@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Plus,
+  Shield,
   X,
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
-import { calendarApi } from '../api/endpoints';
+import { calendarApi, dutyApi } from '../api/endpoints';
+import { DutyHandoverModal } from '../components/duty/DutyHandoverModal';
 import { useAuth } from '../context/AuthContext';
-import type { CalendarTask } from '../types';
+import type { CalendarTask, DutyCalendarEntry } from '../types';
 import { PRIORITY_CONFIG, getInitials } from '../utils/taskHelpers';
 
 export interface CalendarPageProps {
@@ -67,7 +70,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   onCreateTask,
   refreshKey = 0,
 }) => {
-  const { hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const { hasPermission, canAccessDuty } = useAuth();
   const canEditDeadline = hasPermission('task:edit');
   const canCreateTask = hasPermission('task:create');
 
@@ -77,7 +81,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   });
   const [includeClosed, setIncludeClosed] = useState(false);
+  const [showDutyLayer, setShowDutyLayer] = useState(false);
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
+  const [dutyEntries, setDutyEntries] = useState<DutyCalendarEntry[]>([]);
+  const [selectedHandoverId, setSelectedHandoverId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,18 +108,24 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const data = await calendarApi.getTasks({
-        date_from: dateFrom,
-        date_to: dateTo,
-        include_closed: includeClosed,
-      });
-      setTasks(data);
+      const [tasksData, dutyData] = await Promise.all([
+        calendarApi.getTasks({
+          date_from: dateFrom,
+          date_to: dateTo,
+          include_closed: includeClosed,
+        }),
+        canAccessDuty && showDutyLayer
+          ? dutyApi.getCalendar(dateFrom, dateTo)
+          : Promise.resolve<DutyCalendarEntry[]>([]),
+      ]);
+      setTasks(tasksData);
+      setDutyEntries(dutyData);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Не удалось загрузить задачи для календаря.'));
     } finally {
       setIsLoading(false);
     }
-  }, [dateFrom, dateTo, includeClosed]);
+  }, [dateFrom, dateTo, includeClosed, canAccessDuty, showDutyLayer]);
 
   useEffect(() => {
     loadCalendar();
@@ -128,6 +141,41 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     }
     return map;
   }, [tasks]);
+
+  // Слой суточных дежурств по видимым дням календаря
+  const dutyByDate = useMemo(() => {
+    const map = new Map<string, DutyCalendarEntry[]>();
+    if (!canAccessDuty || !showDutyLayer || dutyEntries.length === 0) return map;
+    const parseUtc = (iso: string) => {
+      const normalized = iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`;
+      return new Date(normalized);
+    };
+    const now = new Date();
+    for (const entry of dutyEntries) {
+      const start = parseUtc(entry.shift_started_at);
+      const end = entry.shift_ended_at ? parseUtc(entry.shift_ended_at) : now;
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
+      for (const day of visibleDays) {
+        const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, 0, 0);
+        const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
+        if (start <= dayEnd && end >= dayStart) {
+          const iso = toIsoDate(day);
+          const list = map.get(iso) ?? [];
+          list.push(entry);
+          map.set(iso, list);
+        }
+      }
+    }
+    return map;
+  }, [canAccessDuty, showDutyLayer, dutyEntries, visibleDays]);
+
+  const handleDutyEntryClick = (entry: DutyCalendarEntry) => {
+    if (entry.id !== null) {
+      setSelectedHandoverId(entry.id);
+    } else {
+      navigate('/duty');
+    }
+  };
 
   // Навигация по периодам
   const handlePrev = () => {
@@ -287,7 +335,19 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             {periodTitle}
           </h2>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {canAccessDuty && (
+            <label className="flex h-10 cursor-pointer select-none items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3.5 text-sm font-medium text-indigo-800 hover:bg-indigo-50 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-300 dark:hover:bg-indigo-950/50">
+              <input
+                type="checkbox"
+                checked={showDutyLayer}
+                onChange={(e) => setShowDutyLayer(e.target.checked)}
+                className="h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <Shield className="h-3.5 w-3.5" />
+              <span>Дежурства</span>
+            </label>
+          )}
           <label className="flex h-10 cursor-pointer select-none items-center gap-2.5 rounded-xl border border-neutral-200 px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800">
             <input
               type="checkbox"
@@ -408,7 +468,19 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="max-h-[120px] flex-1 space-y-1.5 overflow-y-auto">
+                  <div className="max-h-[135px] flex-1 space-y-1.5 overflow-y-auto">
+                    {(dutyByDate.get(iso) ?? []).map((entry, dIdx) => (
+                      <button
+                        key={`duty-${entry.id ?? 'active'}-${dIdx}`}
+                        type="button"
+                        onClick={() => handleDutyEntryClick(entry)}
+                        title={`Дежурный: ${entry.user.full_name} (${entry.status === 'active' ? 'текущая смена' : 'открыть карточку передачи'})`}
+                        className="flex w-full items-center gap-1.5 rounded-lg border border-indigo-200/80 bg-indigo-50/90 px-2 py-1 text-left text-[11px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/50"
+                      >
+                        <Shield className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{entry.user.full_name}</span>
+                      </button>
+                    ))}
                     {dayTasks.map((task) => (
                       <div
                         key={task.id}
@@ -484,6 +556,17 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                   </span>
                 </button>
                 <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5">
+                  {(dutyByDate.get(iso) ?? []).map((entry, dIdx) => (
+                    <button
+                      key={`wduty-${entry.id ?? 'active'}-${dIdx}`}
+                      type="button"
+                      onClick={() => handleDutyEntryClick(entry)}
+                      className="flex w-full items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-2 text-left text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-200"
+                    >
+                      <Shield className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Деж.: {entry.user.full_name}</span>
+                    </button>
+                  ))}
                   {dayTasks.length === 0 ? (
                     <div className="py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
                       Нет задач
@@ -587,6 +670,26 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             })}
           </div>
           <div className="card-surface max-h-[65vh] min-h-[320px] overflow-y-auto p-6">
+            {(dutyByDate.get(selectedDayIso) ?? []).length > 0 && (
+              <div className="mb-4 space-y-2">
+                {(dutyByDate.get(selectedDayIso) ?? []).map((entry, dIdx) => (
+                  <button
+                    key={`dduty-${entry.id ?? 'active'}-${dIdx}`}
+                    type="button"
+                    onClick={() => handleDutyEntryClick(entry)}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-indigo-200/90 bg-indigo-50/80 px-5 py-3 text-left text-sm font-semibold text-indigo-900 transition-colors hover:bg-indigo-100/80 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:text-indigo-200"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Shield className="h-4 w-4 shrink-0" />
+                      <span>Дежурный: {entry.user.full_name}</span>
+                    </span>
+                    <span className="text-xs font-medium opacity-80">
+                      {entry.id !== null ? 'Открыть карточку передачи' : 'Текущая смена'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {selectedDayTasks.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 text-center">
                 <CalendarIcon className="mb-3 h-10 w-10 text-neutral-300 dark:text-neutral-600" />
@@ -661,6 +764,15 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {canAccessDuty && (
+        <DutyHandoverModal
+          isOpen={selectedHandoverId !== null}
+          handoverId={selectedHandoverId}
+          onClose={() => setSelectedHandoverId(null)}
+          onChanged={loadCalendar}
+        />
       )}
     </div>
   );

@@ -168,7 +168,8 @@ class TaskCreateIn(BaseModel):
         default=None,
         description="От кого задача (по умолчанию — текущий пользователь)",
     )
-    assignee_id: int
+    assignee_id: Optional[int] = None
+    is_duty_task: bool = False
     priority: TaskPriority = TaskPriority.MEDIUM
     task_type_id: int
     status_id: Optional[int] = Field(
@@ -188,6 +189,7 @@ class TaskUpdateIn(BaseModel):
     description: Optional[str] = Field(default=None, min_length=1)
     author_id: Optional[int] = None
     assignee_id: Optional[int] = None
+    is_duty_task: Optional[bool] = None
     priority: Optional[TaskPriority] = None
     task_type_id: Optional[int] = None
     status_id: Optional[int] = None
@@ -204,6 +206,7 @@ class TaskCardOut(BaseModel):
     board_order: int
     author: UserShortOut
     assignee: UserShortOut
+    is_duty_task: bool = False
     task_type: TaskTypeOut
     status: KanbanColumnOut
     tags: list[TagOut]
@@ -266,6 +269,7 @@ class CalendarTaskOut(BaseModel):
     task_type: TaskTypeOut
     status: KanbanColumnOut
     assignee: UserShortOut
+    is_duty_task: bool = False
     tags: list[TagOut]
     is_overdue: bool
 

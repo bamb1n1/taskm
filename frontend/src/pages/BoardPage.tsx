@@ -49,7 +49,7 @@ export const BoardPage: React.FC<BoardPageProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false);
-  const [expandedColumns, setExpandedColumns] = useState<Record<number, boolean>>({});
+  const [visibleLimits, setVisibleLimits] = useState<Record<number, number>>({});
 
   // Состояние HTML5 Drag-and-Drop
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -123,6 +123,9 @@ export const BoardPage: React.FC<BoardPageProps> = ({
     (task: Task): boolean => {
       if (!user) return false;
       if (isAdmin || isManager) return true;
+      if (task.is_duty_task) {
+        return Boolean(user.is_current_duty && task.assignee.id === user.id && !task.status.is_closed);
+      }
       return task.assignee.id === user.id && !task.status.is_closed;
     },
     [user, isAdmin, isManager]
@@ -390,20 +393,25 @@ export const BoardPage: React.FC<BoardPageProps> = ({
             const hasWip = column.wip_limit !== null;
             const isWipAlert =
               hasWip && column.wip_limit !== null && column.tasks_count >= column.wip_limit;
+            const cutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
             const orderedTasks = column.is_closed
-              ? [...column.tasks].sort((a, b) => {
-                  const dateA = a.closed_at || a.updated_at || a.created_at;
-                  const dateB = b.closed_at || b.updated_at || b.created_at;
-                  return dateB.localeCompare(dateA) || b.id - a.id;
-                })
+              ? column.tasks
+                  .filter((t) => {
+                    const raw = t.closed_at || t.updated_at || t.created_at;
+                    const normalized = raw.endsWith('Z') || raw.includes('+') ? raw : `${raw}Z`;
+                    const ts = Date.parse(normalized);
+                    return Number.isNaN(ts) || ts >= cutoffMs;
+                  })
+                  .sort((a, b) => {
+                    const dateA = a.closed_at || a.updated_at || a.created_at;
+                    const dateB = b.closed_at || b.updated_at || b.created_at;
+                    return dateB.localeCompare(dateA) || b.id - a.id;
+                  })
               : column.tasks;
-            const isExpanded = Boolean(expandedColumns[column.id]);
-            const hiddenCount =
-              !isExpanded && orderedTasks.length > 10
-                ? orderedTasks.length - 10
-                : 0;
-            const visibleTasks =
-              hiddenCount > 0 ? orderedTasks.slice(0, 10) : orderedTasks;
+            const visibleLimit = visibleLimits[column.id] ?? 10;
+            const visibleTasks = orderedTasks.slice(0, visibleLimit);
+            const remainingCount = Math.max(0, orderedTasks.length - visibleLimit);
+            const nextBatchCount = Math.min(10, remainingCount);
             return (
               <section
                 key={column.id}
@@ -492,20 +500,32 @@ export const BoardPage: React.FC<BoardPageProps> = ({
                           onDragOverCard={handleDragOverCard}
                         />
                       ))}
-                      {orderedTasks.length > 10 && (
+                      {remainingCount > 0 && (
                         <button
                           type="button"
                           onClick={() =>
-                            setExpandedColumns((prev) => ({
+                            setVisibleLimits((prev) => ({
                               ...prev,
-                              [column.id]: !prev[column.id],
+                              [column.id]: (prev[column.id] ?? 10) + 10,
                             }))
                           }
                           className="flex h-10 w-full items-center justify-center rounded-xl border border-neutral-200/90 bg-white text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-dark dark:text-neutral-200 dark:hover:bg-neutral-800"
                         >
-                          {isExpanded
-                            ? 'Свернуть до 10'
-                            : `Показать все (ещё ${hiddenCount})`}
+                          {`Показать ещё ${nextBatchCount} (осталось ${remainingCount})`}
+                        </button>
+                      )}
+                      {visibleLimit > 10 && orderedTasks.length > 10 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleLimits((prev) => ({
+                              ...prev,
+                              [column.id]: 10,
+                            }))
+                          }
+                          className="flex h-9 w-full items-center justify-center rounded-xl text-xs font-medium text-neutral-500 transition-colors hover:bg-neutral-200/60 hover:text-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                        >
+                          Свернуть до 10
                         </button>
                       )}
                     </>

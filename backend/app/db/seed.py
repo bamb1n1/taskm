@@ -31,6 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.db.models import (
     AppSetting,
+    DutyState,
+    DutyTemplate,
     Permission,
     PermissionCode,
     Role,
@@ -258,7 +260,11 @@ async def seed_role_permissions(
 
 
 async def seed_task_types(session: AsyncSession) -> None:
-    """Создает базовые типы задач (Технические и Организационные)."""
+    """Создает базовые типы задач строго один раз (фиксируется флагом в app_settings)."""
+    flag = await session.get(AppSetting, "default_task_types_seeded")
+    if flag is not None and flag.value == "true":
+        logger.info("Типы задач по умолчанию уже инициализировались ранее. Пропуск.")
+        return
     result = await session.execute(select(TaskType.name))
     existing_names = set(result.scalars().all())
     for item in DEFAULT_TASK_TYPES:
@@ -271,6 +277,7 @@ async def seed_task_types(session: AsyncSession) -> None:
                 )
             )
             logger.info("Создан тип задач: %s (%s)", item["name"], item["color_hex"])
+    session.add(AppSetting(key="default_task_types_seeded", value="true"))
 
 
 async def seed_task_statuses(session: AsyncSession) -> None:
@@ -352,6 +359,31 @@ async def seed_app_settings(session: AsyncSession) -> None:
         logger.info("Создана настройка по умолчанию: app_title='Таск-менеджер'")
 
 
+async def seed_duty_defaults(session: AsyncSession) -> None:
+    """Инициализирует синглтон duty_state и базовый шаблон карточки передачи дежурства."""
+    state = await session.get(DutyState, 1)
+    if state is None:
+        session.add(DutyState(id=1, current_user_id=None, shift_started_at=None))
+    tpl_cnt = (await session.execute(select(func.count(DutyTemplate.id)))).scalar_one()
+    if tpl_cnt == 0:
+        session.add(
+            DutyTemplate(
+                name="Карточка передачи дежурства",
+                checklist_schema=[
+                    {"key": "monitoring_check", "title": "Проверка систем мониторинга и критических алертов"},
+                    {"key": "backups_check", "title": "Проверка статуса резервного копирования"},
+                    {"key": "incidents_review", "title": "Разбор инцидентов и журналов безопасности"},
+                ],
+                fields_schema=[
+                    {"key": "fw_changes", "label": "Изменения в МЭ", "default_value": "Изменений нет"},
+                    {"key": "acl_changes", "label": "Изменения в ACL", "default_value": "Изменений нет"},
+                    {"key": "incidents_summary", "label": "Инциденты и примечания за смену", "default_value": "Без происшествий"},
+                ],
+            )
+        )
+        logger.info("Создан базовый шаблон карточки передачи дежурства.")
+
+
 async def run_seed(database_url: str) -> None:
     """Запускает полный цикл инициализации БД в рамках одной транзакции."""
     engine = create_async_engine(database_url, echo=False, pool_pre_ping=True)
@@ -366,6 +398,7 @@ async def run_seed(database_url: str) -> None:
                 await seed_task_statuses(session)
                 await seed_initial_admin(session, roles[RoleCode.ADMIN])
                 await seed_app_settings(session)
+                await seed_duty_defaults(session)
         logger.info("Инициализация базы данных (seed) успешно завершена.")
     except Exception:
         logger.exception("Ошибка при выполнении начального заполнения БД.")

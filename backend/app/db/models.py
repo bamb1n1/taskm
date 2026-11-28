@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     MetaData,
     String,
     Table,
@@ -112,6 +113,19 @@ class SystemStatusCode(enum.StrEnum):
     IN_REVIEW = "in_review"        # Исполнена, на подтверждении
     CLOSED = "closed"              # Закрыта (успешно)
     FAILED = "failed"              # Задача невыполнена (завалена)
+
+
+class DutyHandoverType(enum.StrEnum):
+    REGULAR = "regular"
+    EMERGENCY = "emergency"
+    INITIAL_ASSIGN = "initial_assign"
+
+
+class DutyHandoverStatus(enum.StrEnum):
+    SUBMITTED = "submitted"
+    ACCEPTED = "accepted"
+    APPROVED = "approved"
+    CANCELLED = "cancelled"
 
 
 # =============================================================================
@@ -248,6 +262,13 @@ class User(Base, TimestampMixin):
         default=True,
         server_default="1",
         comment="Флаг активности аккаунта (вместо физического удаления)",
+    )
+    is_duty_eligible: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="0",
+        comment="Признак допуска сотрудника к дежурству",
     )
     must_change_password: Mapped[bool] = mapped_column(
         Boolean,
@@ -526,6 +547,13 @@ class Task(Base, TimestampMixin):
         nullable=False,
         comment="Ответственный исполнитель задачи",
     )
+    is_duty_task: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="0",
+        comment="Является ли задача дежурной (переходит на нового дежурного при смене)",
+    )
     priority: Mapped[TaskPriority] = mapped_column(
         SAEnum(TaskPriority, native_enum=False, length=16, validate_strings=True, values_callable=_enum_values),
         nullable=False,
@@ -783,3 +811,88 @@ class AppSetting(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<AppSetting key={self.key!r}>"
+
+
+class DutyTemplate(Base, TimestampMixin):
+    """Актуальный шаблон карточки передачи дежурства."""
+    __tablename__ = "duty_templates"
+    __table_args__ = (MYSQL_TABLE_KWARGS,)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    checklist_schema: Mapped[list[dict]] = mapped_column(JSON, nullable=False)
+    fields_schema: Mapped[list[dict]] = mapped_column(JSON, nullable=False)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    updated_by: Mapped[Optional[User]] = relationship("User")
+
+
+class DutyState(Base):
+    """Текущее состояние дежурства (синглтон id=1)."""
+    __tablename__ = "duty_state"
+    __table_args__ = (MYSQL_TABLE_KWARGS,)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    current_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    shift_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    current_user: Mapped[Optional[User]] = relationship("User", foreign_keys=[current_user_id])
+    updated_by: Mapped[Optional[User]] = relationship("User", foreign_keys=[updated_by_id])
+
+
+class DutyHandover(Base, TimestampMixin):
+    """Журнал передач и переключений дежурства с неизменяемым JSON-снимком."""
+    __tablename__ = "duty_handovers"
+    __table_args__ = (
+        Index("ix_duty_handovers_status", "status"),
+        Index("ix_duty_handovers_shift_range", "shift_started_at", "shift_ended_at"),
+        Index("ix_duty_handovers_from_user_id", "from_user_id"),
+        Index("ix_duty_handovers_to_user_id", "to_user_id"),
+        Index("ix_duty_handovers_created_at", "created_at"),
+        MYSQL_TABLE_KWARGS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    handover_type: Mapped[DutyHandoverType] = mapped_column(
+        SAEnum(DutyHandoverType, native_enum=False, length=32, validate_strings=True, values_callable=_enum_values),
+        nullable=False,
+        default=DutyHandoverType.REGULAR,
+        server_default=DutyHandoverType.REGULAR.value,
+    )
+    status: Mapped[DutyHandoverStatus] = mapped_column(
+        SAEnum(DutyHandoverStatus, native_enum=False, length=32, validate_strings=True, values_callable=_enum_values),
+        nullable=False,
+        default=DutyHandoverStatus.SUBMITTED,
+        server_default=DutyHandoverStatus.SUBMITTED.value,
+    )
+    shift_started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    shift_ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    from_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    to_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    approved_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    receiver_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    emergency_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    snapshot_payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+    from_user: Mapped[Optional[User]] = relationship("User", foreign_keys=[from_user_id])
+    to_user: Mapped[Optional[User]] = relationship("User", foreign_keys=[to_user_id])
+    approved_by: Mapped[Optional[User]] = relationship("User", foreign_keys=[approved_by_id])

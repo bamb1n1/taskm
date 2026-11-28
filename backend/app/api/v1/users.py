@@ -55,6 +55,7 @@ async def get_users_directory(
             is_active=u.is_active,
             role_code=u.role.code,
             role_name=u.role.name,
+            is_duty_eligible=u.is_duty_eligible,
         )
         for u in users
     ]

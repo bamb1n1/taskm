@@ -6,6 +6,7 @@ import { useAuth } from './context/AuthContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { BoardPage } from './pages/BoardPage';
 import { CalendarPage } from './pages/CalendarPage';
+import { DutyPage } from './pages/DutyPage';
 import { EmployeeDetailTasksPage } from './pages/EmployeeDetailTasksPage';
 import { EmployeeTasksPage } from './pages/EmployeeTasksPage';
 import { LoginPage } from './pages/LoginPage';
@@ -34,7 +35,15 @@ const RequireAuth: React.FC<{ children: React.ReactElement }> = ({ children }) =
 const RequireSettingsAccess: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { canAccessSettings } = useAuth();
   if (!canAccessSettings) {
-    return <Navigate to="/board" replace />;
+    return <Navigate to="/my-tasks" replace />;
+  }
+  return children;
+};
+
+const RequireDutyAccess: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { canAccessDuty } = useAuth();
+  if (!canAccessDuty) {
+    return <Navigate to="/my-tasks" replace />;
   }
   return children;
 };
@@ -130,6 +139,14 @@ export const App: React.FC = () => {
                 onCreateTask={() => openCreateTask()}
                 refreshKey={refreshKey}
               />
+            }
+          />
+          <Route
+            path="duty"
+            element={
+              <RequireDutyAccess>
+                <DutyPage />
+              </RequireDutyAccess>
             }
           />
           <Route path="analytics" element={<AnalyticsPage />} />

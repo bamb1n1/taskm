@@ -37,8 +37,12 @@ async def logout(response: Response) -> None:
 
 
 @router.get("/me", response_model=CurrentUserOut, summary="Профиль и права текущего пользователя")
-async def get_me(current_user: User = Depends(get_current_user)) -> CurrentUserOut:
-    return auth_user_service.build_current_user_out(current_user)
+async def get_me(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CurrentUserOut:
+    is_duty = await auth_user_service.is_user_current_duty(db, current_user.id)
+    return auth_user_service.build_current_user_out(current_user, is_current_duty=is_duty)
 
 
 @router.post("/change-password", response_model=TokenOut, summary="Смена собственного пароля")

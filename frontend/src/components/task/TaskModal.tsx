@@ -79,6 +79,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [description, setDescription] = useState('');
   const [authorId, setAuthorId] = useState<number>(user?.id ?? 0);
   const [assigneeId, setAssigneeId] = useState<number>(user?.id ?? 0);
+  const [isDutyTask, setIsDutyTask] = useState<boolean>(false);
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [taskTypeId, setTaskTypeId] = useState<number>(0);
   const [statusId, setStatusId] = useState<number>(0);
@@ -113,6 +114,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setDescription(detail.description);
     setAuthorId(detail.author.id);
     setAssigneeId(detail.assignee.id);
+    setIsDutyTask(Boolean(detail.is_duty_task));
     setPriority(detail.priority);
     setTaskTypeId(detail.task_type.id);
     setStatusId(detail.status.id);
@@ -154,6 +156,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           setDescription('');
           setAuthorId(user?.id ?? usersData[0]?.id ?? 0);
           setAssigneeId(user?.id ?? usersData[0]?.id ?? 0);
+          setIsDutyTask(false);
           setPriority('medium');
           setTaskTypeId(typesData[0]?.id ?? 0);
           const defaultCol =
@@ -185,7 +188,19 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   }, [isCreateMode, draftChecklist.length, task]);
 
   const isCurrentlyClosed = Boolean(task?.status.is_closed);
-  const isOwnTask = Boolean(task && user && task.assignee.id === user.id);
+  const isOwnTask = Boolean(
+    task &&
+      user &&
+      (task.is_duty_task
+        ? user.is_current_duty && task.assignee.id === user.id
+        : task.assignee.id === user.id)
+  );
+  const isDutyAssigneeFixed = Boolean(
+    !isCreateMode &&
+      task &&
+      (task.status.is_closed || task.status.code === 'in_review')
+  );
+  const canSelectDutyOption = canAssignOthers || Boolean(user?.is_current_duty);
   const isTaskAuthor = Boolean(task && user && task.author.id === user.id);
   const canChangeStatus = isCreateMode
     ? canEditFields
@@ -229,7 +244,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         setError('Заполните описание задачи.');
         return;
       }
-      if (!assigneeId || !taskTypeId || !deadline) {
+      if ((!isDutyTask && !assigneeId) || !taskTypeId || !deadline) {
         setError('Заполните обязательные поля: исполнитель, тип задачи и дедлайн.');
         return;
       }
@@ -256,7 +271,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           title: title.trim(),
           description: description.trim(),
           author_id: canAssignOthers ? (authorId || undefined) : (user?.id ?? undefined),
-          assignee_id: canAssignOthers ? assigneeId : (user?.id ?? assigneeId),
+          assignee_id: isDutyTask ? undefined : canAssignOthers ? assigneeId : (user?.id ?? assigneeId),
+          is_duty_task: isDutyTask,
           priority,
           task_type_id: taskTypeId,
           status_id: statusId || undefined,
@@ -276,7 +292,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             title: title.trim(),
             description: description.trim(),
             author_id: authorId,
-            assignee_id: assigneeId,
+            assignee_id: isDutyTask && !isDutyAssigneeFixed ? undefined : assigneeId,
+            is_duty_task: isDutyTask,
             priority,
             task_type_id: taskTypeId,
             status_id: statusId,
@@ -823,22 +840,53 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 </div>
                 <select
                   id="task-assignee-select"
-                  value={canAssignOthers || !isCreateMode ? assigneeId : (user?.id ?? assigneeId)}
-                  disabled={!canEditFields || !canAssignOthers || isSaving}
-                  onChange={(e) => setAssigneeId(Number(e.target.value))}
+                  value={
+                    isDutyTask && !isDutyAssigneeFixed
+                      ? '__duty__'
+                      : String(canAssignOthers || !isCreateMode ? assigneeId : (user?.id ?? assigneeId))
+                  }
+                  disabled={
+                    !canEditFields ||
+                    (!canAssignOthers && !(isCreateMode && user?.is_current_duty)) ||
+                    isSaving
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === '__duty__') {
+                      setIsDutyTask(true);
+                    } else {
+                      setAssigneeId(Number(e.target.value));
+                      if (!isDutyAssigneeFixed) {
+                        setIsDutyTask(false);
+                      }
+                    }
+                  }}
                   className="input-base"
                 >
+                  {(canSelectDutyOption || (isDutyTask && !isDutyAssigneeFixed)) && !isDutyAssigneeFixed && (
+                    <option value="__duty__">
+                      {!isCreateMode && task?.is_duty_task
+                        ? `Дежурный (${task.assignee.full_name})`
+                        : 'Дежурный (текущий активный)'}
+                    </option>
+                  )}
                   {(canAssignOthers || !isCreateMode
                     ? users
                     : user
                       ? [{ id: user.id, full_name: user.full_name }]
                       : []
                   ).map((u) => (
-                    <option key={u.id} value={u.id}>
+                    <option key={u.id} value={String(u.id)}>
                       {u.full_name}
                     </option>
                   ))}
                 </select>
+                {isDutyTask && (
+                  <p className="mt-1 text-[11px] text-indigo-600 dark:text-indigo-400">
+                    {isDutyAssigneeFixed
+                      ? 'Дежурная задача (исполнитель зафиксирован для ревью/аналитики)'
+                      : 'Дежурная задача автоматически переходит новому дежурному при смене'}
+                  </p>
+                )}
               </div>
 
               {/* От кого задача (автор) */}

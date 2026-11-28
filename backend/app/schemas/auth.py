@@ -95,9 +95,10 @@ class UserShortOut(BaseModel):
 
 
 class UserDirectoryOut(UserShortOut):
-    """Элемент справочника сотрудников с ролью."""
+    """Элемент справочника сотрудников с ролью и допуском к дежурству."""
     role_code: RoleCode
     role_name: str
+    is_duty_eligible: bool = False
 
 
 class UserOut(BaseModel):
@@ -108,6 +109,7 @@ class UserOut(BaseModel):
     full_name: str
     role: RoleOut
     is_active: bool
+    is_duty_eligible: bool = False
     must_change_password: bool
     password_changed_at: Optional[datetime] = None
     created_at: datetime
@@ -117,6 +119,7 @@ class UserOut(BaseModel):
 class CurrentUserOut(UserOut):
     """Профиль текущего пользователя с вычисленными эффективными правами."""
     effective_permissions: list[PermissionCode]
+    is_current_duty: bool = False
 
 
 class LoginIn(BaseModel):
@@ -152,6 +155,7 @@ class AdminCreateUserIn(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=150)
     password: str = Field(..., min_length=settings.min_password_length, max_length=128)
     role_code: RoleCode = RoleCode.USER
+    is_duty_eligible: bool = False
     must_change_password: bool = True
 
 
@@ -159,6 +163,7 @@ class AdminUpdateUserIn(BaseModel):
     full_name: Optional[str] = Field(default=None, min_length=2, max_length=150)
     role_code: Optional[RoleCode] = None
     is_active: Optional[bool] = None
+    is_duty_eligible: Optional[bool] = None
 
 
 class AdminResetPasswordIn(BaseModel):

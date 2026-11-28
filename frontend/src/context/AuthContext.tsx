@@ -23,6 +23,7 @@ interface AuthContextValue {
   isAdmin: boolean;
   isManager: boolean;
   canAccessSettings: boolean;
+  canAccessDuty: boolean;
   login: (payload: LoginRequest) => Promise<CurrentUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<CurrentUser | null>;
@@ -129,6 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canAccessSettings = Boolean(
     isAdmin || isManager || hasPermission('kanban:manage_columns')
   );
+  const canAccessDuty = Boolean(isAdmin || isManager || user?.is_duty_eligible);
 
   const value = useMemo(
     () => ({
@@ -138,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAdmin,
       isManager,
       canAccessSettings,
+      canAccessDuty,
       login,
       logout,
       refreshUser,
@@ -152,6 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAdmin,
       isManager,
       canAccessSettings,
+      canAccessDuty,
       login,
       logout,
       refreshUser,

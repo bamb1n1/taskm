@@ -23,6 +23,7 @@ from app.core.security import decode_access_token
 from app.db.models import (
     PermissionCode,
     Role,
+    RoleCode,
     RolePermission,
     User,
     UserPermissionOverride,
@@ -143,6 +144,28 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Доступ разрешен только пользователям с ролью «Администратор».",
+        )
+    return current_user
+
+
+async def require_manager_or_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Зависимость для эндпоинтов, доступных Администратору или Руководителю."""
+    is_manager = current_user.role is not None and current_user.role.code == RoleCode.MANAGER
+    if not (current_user.is_admin or is_manager):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ разрешен только Руководителю или Администратору.",
+        )
+    return current_user
+
+
+async def require_duty_access(current_user: User = Depends(get_current_user)) -> User:
+    """Доступ к модулю «Дежурства»: Администратор, Руководитель или сотрудник с is_duty_eligible=True."""
+    is_manager = current_user.role is not None and current_user.role.code == RoleCode.MANAGER
+    if not (current_user.is_admin or is_manager or current_user.is_duty_eligible):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ к разделу «Дежурства» разрешен только допущенным сотрудникам, руководителям и администраторам.",
         )
     return current_user
 

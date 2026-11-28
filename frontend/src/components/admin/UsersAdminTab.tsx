@@ -5,6 +5,7 @@ import {
   KeyRound,
   Plus,
   Search,
+  Shield,
   Trash2,
   UserCheck,
   UserX,
@@ -23,7 +24,7 @@ const ROLE_OPTIONS: Array<{ value: RoleCode; label: string }> = [
 ];
 
 export const UsersAdminTab: React.FC = () => {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, refreshUser } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -37,6 +38,7 @@ export const UsersAdminTab: React.FC = () => {
   const [newFullName, setNewFullName] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<RoleCode>('user');
+  const [newDutyEligible, setNewDutyEligible] = useState(false);
   const [newMustChange, setNewMustChange] = useState(true);
 
   // Модалка сброса пароля
@@ -80,6 +82,7 @@ export const UsersAdminTab: React.FC = () => {
         full_name: newFullName.trim(),
         password: newPassword,
         role_code: newRole,
+        is_duty_eligible: newDutyEligible,
         must_change_password: newMustChange,
       });
       setIsCreateOpen(false);
@@ -87,6 +90,7 @@ export const UsersAdminTab: React.FC = () => {
       setNewFullName('');
       setNewPassword('');
       setNewRole('user');
+      setNewDutyEligible(false);
       setNewMustChange(true);
       setNotice('Пользователь успешно создан.');
       await loadUsers();
@@ -107,6 +111,28 @@ export const UsersAdminTab: React.FC = () => {
       await loadUsers();
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Не удалось изменить роль пользователя.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleDutyEligible = async (target: User) => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await usersApi.update(target.id, { is_duty_eligible: !target.is_duty_eligible });
+      setNotice(
+        target.is_duty_eligible
+          ? `Допуск к дежурству снят для ${target.full_name}.`
+          : `Допуск к дежурству выдан для ${target.full_name}.`
+      );
+      if (target.id === currentUser?.id) {
+        await refreshUser();
+      }
+      await loadUsers();
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Не удалось изменить допуск к дежурству.'));
     } finally {
       setBusy(false);
     }
@@ -229,6 +255,7 @@ export const UsersAdminTab: React.FC = () => {
               <tr className="border-b border-neutral-200/80 bg-neutral-50/80 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-surface-darkSubtle/60 dark:text-neutral-400">
                 <th className="px-6 py-3.5">Сотрудник</th>
                 <th className="px-6 py-3.5">Роль</th>
+                <th className="px-6 py-3.5">Дежурства</th>
                 <th className="px-6 py-3.5">Статус</th>
                 <th className="px-6 py-3.5 text-right">Действия</th>
               </tr>
@@ -274,6 +301,22 @@ export const UsersAdminTab: React.FC = () => {
                           </option>
                         ))}
                       </select>
+                    </td>
+                    <td className="px-6 py-4">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleToggleDutyEligible(u)}
+                        className={[
+                          'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
+                          u.is_duty_eligible
+                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300'
+                            : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-400',
+                        ].join(' ')}
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        <span>{u.is_duty_eligible ? 'Допущен' : 'Нет допуска'}</span>
+                      </button>
                     </td>
                     <td className="px-6 py-4">
                       <span
@@ -418,6 +461,15 @@ export const UsersAdminTab: React.FC = () => {
                   className="input-base"
                 />
               </div>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={newDutyEligible}
+                  onChange={(e) => setNewDutyEligible(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
+                />
+                <span>Допуск к дежурству</span>
+              </label>
               <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
                 <input
                   type="checkbox"

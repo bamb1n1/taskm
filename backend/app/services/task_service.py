@@ -23,6 +23,7 @@ from app.core.rbac import ensure_permission, user_has_permission
 from app.core.sanitize import sanitize_rich_html, strip_html_to_text
 from app.core.security import utc_now_naive
 from app.db.models import (
+    DutyState,
     PermissionCode,
     RoleCode,
     SystemStatusCode,
@@ -64,6 +65,7 @@ from app.schemas.task import (
 from app.services.file_storage import file_storage
 from app.services.kanban_service import (
     apply_closed_audit_fields,
+    apply_duty_task_status_assignee,
     list_columns,
     validate_status_transition,
 )
@@ -113,6 +115,7 @@ def map_task_to_card(task: Task) -> TaskCardOut:
         board_order=task.board_order,
         author=UserShortOut.model_validate(task.author),
         assignee=UserShortOut.model_validate(task.assignee),
+        is_duty_task=task.is_duty_task,
         task_type=TaskTypeOut.model_validate(task.task_type),
         status=KanbanColumnOut.model_validate(task.status),
         tags=[TagOut.model_validate(t) for t in task.tags],
@@ -235,35 +238,52 @@ def _is_privileged_actor(actor: User) -> bool:
     return actor.is_admin or (actor.role is not None and actor.role.code == RoleCode.MANAGER)
 
 
-def _ensure_can_modify_checklist(task: Task, actor: User) -> None:
-    """Менять чек-лист могут Админ, Руководитель, пользователь с task:edit или исполнитель открытой задачи."""
+async def _ensure_can_modify_checklist(db: AsyncSession, task: Task, actor: User) -> None:
+    """Менять чек-лист могут Админ, Руководитель, пользователь с task:edit, активный дежурный (для дежурных) или исполнитель открытой задачи."""
     if _is_privileged_actor(actor) or user_has_permission(actor, PermissionCode.TASK_EDIT):
+        return
+    if task.status.is_closed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Нельзя изменять чек-лист закрытой задачи.",
+        )
+    if task.is_duty_task:
+        state = await db.get(DutyState, 1)
+        if not (state and state.current_user_id == actor.id and task.assignee_id == actor.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Изменять чек-лист дежурной задачи может только текущий активный дежурный.",
+            )
         return
     if task.assignee_id != actor.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Изменять чек-лист можно только в своих задачах.",
         )
+
+
+async def _ensure_can_upload_attachment(db: AsyncSession, task: Task, actor: User) -> None:
+    """Загружать файлы могут Админ, Руководитель, пользователь с task:edit, активный дежурный или автор/исполнитель открытой задачи."""
+    if _is_privileged_actor(actor) or user_has_permission(actor, PermissionCode.TASK_EDIT):
+        return
     if task.status.is_closed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Нельзя изменять чек-лист закрытой задачи.",
+            detail="Нельзя прикреплять файлы к закрытой задаче.",
         )
-
-
-def _ensure_can_upload_attachment(task: Task, actor: User) -> None:
-    """Загружать файлы могут Админ, Руководитель, пользователь с task:edit, а также автор/исполнитель открытой задачи."""
-    if _is_privileged_actor(actor) or user_has_permission(actor, PermissionCode.TASK_EDIT):
+    if task.is_duty_task:
+        state = await db.get(DutyState, 1)
+        is_curr_duty = bool(state and state.current_user_id == actor.id and task.assignee_id == actor.id)
+        if not is_curr_duty and task.author_id != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Прикреплять файлы к дежурной задаче может только текущий дежурный или автор задачи.",
+            )
         return
     if task.assignee_id != actor.id and task.author_id != actor.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Прикреплять файлы можно только к задачам, где вы автор или исполнитель.",
-        )
-    if task.status.is_closed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Нельзя прикреплять файлы к закрытой задаче.",
         )
 
 
@@ -348,17 +368,36 @@ async def list_tasks(
 async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> TaskDetailOut:
     """Создает новую задачу с проверкой справочников, WIP-лимита и прав на закрытый статус."""
     ensure_permission(actor, PermissionCode.TASK_CREATE)
-    if not _is_privileged_actor(actor):
-        if payload.assignee_id != actor.id:
+    if payload.is_duty_task:
+        duty_state = await db.get(DutyState, 1)
+        if duty_state is None or duty_state.current_user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Текущий дежурный не назначен. Сначала назначьте дежурного в разделе «Дежурства».",
+            )
+        resolved_assignee_id = duty_state.current_user_id
+        if not _is_privileged_actor(actor) and resolved_assignee_id != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Назначать задачу на дежурного может руководитель, администратор или сам текущий дежурный.",
+            )
+    else:
+        if payload.assignee_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Укажите исполнителя задачи.",
+            )
+        resolved_assignee_id = payload.assignee_id
+        if not _is_privileged_actor(actor) and resolved_assignee_id != actor.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Пользователь может назначать задачи только самому себе.",
             )
-        if payload.author_id is not None and payload.author_id != actor.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Выбирать постановщика задачи может только руководитель или администратор.",
-            )
+    if not _is_privileged_actor(actor) and payload.author_id is not None and payload.author_id != actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Выбирать постановщика задачи может только руководитель или администратор.",
+        )
     clean_description = sanitize_rich_html(payload.description)
     if not strip_html_to_text(clean_description).strip():
         raise HTTPException(
@@ -368,7 +407,7 @@ async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> T
     author_id = payload.author_id or actor.id
     author_user = await _get_active_user_or_400(db, author_id, "Автор задачи")
     _ensure_valid_task_author(author_user, actor)
-    await _get_active_user_or_400(db, payload.assignee_id, "Исполнитель задачи")
+    await _get_active_user_or_400(db, resolved_assignee_id, "Исполнитель задачи")
 
     task_type = await db.get(TaskType, payload.task_type_id)
     if task_type is None or not task_type.is_active:
@@ -449,7 +488,8 @@ async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> T
         title=clean_title,
         description=clean_description,
         author_id=author_id,
-        assignee_id=payload.assignee_id,
+        assignee_id=resolved_assignee_id,
+        is_duty_task=payload.is_duty_task,
         priority=payload.priority,
         task_type_id=task_type.id,
         status_id=target_status.id,
@@ -526,6 +566,16 @@ async def update_task(
             author_user = await _get_active_user_or_400(db, payload.author_id, "Автор задачи")
             _ensure_valid_task_author(author_user, actor)
         task.author_id = payload.author_id
+    if "is_duty_task" in fields_set and payload.is_duty_task is not None:
+        task.is_duty_task = payload.is_duty_task
+        if payload.is_duty_task and ("assignee_id" not in fields_set or payload.assignee_id is None):
+            duty_state = await db.get(DutyState, 1)
+            if duty_state is None or duty_state.current_user_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Текущий дежурный не назначен. Сначала назначьте дежурного в разделе «Дежурства».",
+                )
+            task.assignee_id = duty_state.current_user_id
     if "assignee_id" in fields_set and payload.assignee_id is not None:
         if not _is_privileged_actor(actor) and payload.assignee_id != task.assignee_id and payload.assignee_id != actor.id:
             raise HTTPException(
@@ -564,6 +614,7 @@ async def update_task(
         assert current_status is not None
         await validate_status_transition(db, task, current_status, target_status, actor)
         apply_closed_audit_fields(task, current_status, target_status, actor)
+        await apply_duty_task_status_assignee(db, task, current_status, target_status, actor)
         max_order = (
             await db.execute(
                 select(func.max(Task.board_order)).where(Task.status_id == target_status.id)
@@ -604,7 +655,7 @@ async def add_checklist_item(
     ).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
-    _ensure_can_modify_checklist(task, actor)
+    await _ensure_can_modify_checklist(db, task, actor)
     if task.status.requires_completed_checklist:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -670,7 +721,7 @@ async def update_checklist_item(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Пункт чек-листа не найден.",
         )
-    _ensure_can_modify_checklist(item.task, actor)
+    await _ensure_can_modify_checklist(db, item.task, actor)
     if payload.title is not None:
         clean_title = payload.title.strip()
         if not clean_title:
@@ -748,7 +799,7 @@ async def upload_task_attachment(
     ).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
-    _ensure_can_upload_attachment(task, actor)
+    await _ensure_can_upload_attachment(db, task, actor)
     stored = await file_storage.save_upload(task_id, upload)
     attachment = TaskAttachment(
         task_id=task_id,
@@ -965,9 +1016,19 @@ async def get_kanban_board(
     )
     tasks = list((await db.execute(stmt)).scalars().all())
 
-    # Точное количество всех задач в каждой колонке (для корректного отображения WIP-лимита даже при фильтрации)
+    # Точное количество задач в колонках (для открытых — все задачи под WIP-лимит, для закрытых — не старше 14 дней)
+    cutoff_14d = utc_now_naive() - timedelta(days=14)
     counts_rows = (
-        await db.execute(select(Task.status_id, func.count(Task.id)).group_by(Task.status_id))
+        await db.execute(
+            select(Task.status_id, func.count(Task.id))
+            .where(
+                ~and_(
+                    Task.status.has(TaskStatus.is_closed.is_(True)),
+                    func.coalesce(Task.closed_at, Task.updated_at) < cutoff_14d,
+                )
+            )
+            .group_by(Task.status_id)
+        )
     ).all()
     total_per_column = {status_id: cnt for status_id, cnt in counts_rows}
 
@@ -1041,6 +1102,7 @@ async def get_calendar_tasks(
             task_type=TaskTypeOut.model_validate(t.task_type),
             status=KanbanColumnOut.model_validate(t.status),
             assignee=UserShortOut.model_validate(t.assignee),
+            is_duty_task=t.is_duty_task,
             tags=[TagOut.model_validate(tag) for tag in t.tags],
             is_overdue=(not t.status.is_closed and t.deadline < today),
         )
@@ -1097,6 +1159,7 @@ async def quick_update_task_deadline(
         task_type=TaskTypeOut.model_validate(task.task_type),
         status=KanbanColumnOut.model_validate(task.status),
         assignee=UserShortOut.model_validate(task.assignee),
+        is_duty_task=task.is_duty_task,
         tags=[TagOut.model_validate(tag) for tag in task.tags],
         is_overdue=(not task.status.is_closed and task.deadline < today),
     )

@@ -74,6 +74,7 @@ export interface UserShort {
   is_active: boolean;
   role_code?: RoleCode;
   role_name?: string;
+  is_duty_eligible?: boolean;
 }
 
 export interface User {
@@ -82,6 +83,7 @@ export interface User {
   full_name: string;
   role: Role;
   is_active: boolean;
+  is_duty_eligible: boolean;
   must_change_password: boolean;
   password_changed_at: string | null;
   created_at: string;
@@ -90,6 +92,7 @@ export interface User {
 
 export interface CurrentUser extends User {
   effective_permissions: PermissionCode[];
+  is_current_duty: boolean;
 }
 
 export interface LoginRequest {
@@ -114,6 +117,7 @@ export interface AdminCreateUserRequest {
   full_name: string;
   password: string;
   role_code: RoleCode;
+  is_duty_eligible?: boolean;
   must_change_password?: boolean;
 }
 
@@ -121,6 +125,7 @@ export interface AdminUpdateUserRequest {
   full_name?: string;
   role_code?: RoleCode;
   is_active?: boolean;
+  is_duty_eligible?: boolean;
 }
 
 export interface AdminResetPasswordRequest {
@@ -264,6 +269,7 @@ export interface Task {
   board_order: number;
   author: UserShort;
   assignee: UserShort;
+  is_duty_task: boolean;
   task_type: TaskType;
   status: Column;
   tags: Tag[];
@@ -312,7 +318,8 @@ export interface TaskCreateRequest {
   title: string;
   description: string;
   author_id?: number;
-  assignee_id: number;
+  assignee_id?: number;
+  is_duty_task?: boolean;
   priority?: TaskPriority;
   task_type_id: number;
   status_id?: number;
@@ -326,6 +333,7 @@ export interface TaskUpdateRequest {
   description?: string;
   author_id?: number;
   assignee_id?: number;
+  is_duty_task?: boolean;
   priority?: TaskPriority;
   task_type_id?: number;
   status_id?: number;
@@ -360,6 +368,7 @@ export interface CalendarTask {
   task_type: TaskType;
   status: Column;
   assignee: UserShort;
+  is_duty_task: boolean;
   tags: Tag[];
   is_overdue: boolean;
 }
@@ -416,4 +425,106 @@ export interface AnalyticsFilterParams {
  */
 export function getTaskStartDate(task: Pick<Task, 'created_at'>): Date {
   return new Date(task.created_at);
+}
+
+// =============================================================================
+// Модуль «Дежурства»
+// =============================================================================
+export type DutyHandoverType = 'regular' | 'emergency' | 'initial_assign';
+export type DutyHandoverStatus = 'submitted' | 'accepted' | 'approved' | 'cancelled';
+
+export interface DutyTemplateChecklistItem {
+  key: string;
+  title: string;
+}
+
+export interface DutyTemplateFieldItem {
+  key: string;
+  label: string;
+  default_value: string;
+}
+
+export interface DutyTemplate {
+  id: number;
+  name: string;
+  checklist_schema: DutyTemplateChecklistItem[];
+  fields_schema: DutyTemplateFieldItem[];
+  updated_by: UserShort | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DutyTemplateUpdateRequest {
+  name: string;
+  checklist_schema: DutyTemplateChecklistItem[];
+  fields_schema: DutyTemplateFieldItem[];
+}
+
+export interface DutySnapshotChecklistAnswer {
+  key: string;
+  title: string;
+  is_checked: boolean;
+  note: string;
+}
+
+export interface DutySnapshotFieldAnswer {
+  key: string;
+  label: string;
+  value: string;
+}
+
+export interface DutyHandoverSnapshot {
+  template_name: string;
+  checklist: DutySnapshotChecklistAnswer[];
+  fields: DutySnapshotFieldAnswer[];
+}
+
+export interface DutyHandoverSubmitRequest {
+  checklist: Array<{ key: string; is_checked: boolean; note: string }>;
+  fields: Array<{ key: string; value: string }>;
+}
+
+export interface DutyHandoverListItem {
+  id: number;
+  handover_type: DutyHandoverType;
+  status: DutyHandoverStatus;
+  shift_started_at: string;
+  shift_ended_at: string | null;
+  from_user: UserShort | null;
+  to_user: UserShort | null;
+  approved_by: UserShort | null;
+  approved_at: string | null;
+  submitted_at: string | null;
+  accepted_at: string | null;
+  receiver_notes: string | null;
+  emergency_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DutyHandoverDetail extends DutyHandoverListItem {
+  snapshot_payload: DutyHandoverSnapshot;
+}
+
+export interface DutyHandoverListResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  items: DutyHandoverListItem[];
+}
+
+export interface DutyState {
+  current_user: UserShort | null;
+  shift_started_at: string | null;
+  pending_handover: DutyHandoverListItem | null;
+  eligible_users: UserShort[];
+}
+
+export interface DutyCalendarEntry {
+  id: number | null;
+  user: UserShort;
+  shift_started_at: string;
+  shift_ended_at: string | null;
+  status: 'active' | 'submitted' | 'accepted' | 'approved';
+  handover_type: 'active' | 'regular' | 'emergency';
 }

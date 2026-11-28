@@ -16,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rbac import ensure_permission
 from app.core.security import utc_now_naive
 from app.db.models import (
+    DutyState,
     PermissionCode,
     RoleCode,
+    SystemStatusCode,
     Tag,
     Task,
     TaskChecklistItem,
@@ -315,7 +317,8 @@ async def delete_column(db: AsyncSession, column_id: int) -> None:
 # =============================================================================
 # Доменная проверка смены статуса и перетаскивание карточки на канбане
 # =============================================================================
-def ensure_can_manage_task_status(
+async def ensure_can_manage_task_status(
+    db: AsyncSession,
     task: Task,
     current_status: TaskStatus,
     actor: User,
@@ -323,24 +326,63 @@ def ensure_can_manage_task_status(
     """
     Правило доступа к изменению статуса задачи:
     - Администратор и Руководитель могут менять статус любых задач.
-    - Пользователь может менять статус только своей задачи (assignee_id == actor.id)
-      и только если задача не находится в закрытом статусе.
+    - Для дежурной задачи (is_duty_task=True) права исполнителя есть только у текущего активного дежурного.
+    - Для обычной задачи — только у её исполнителя (assignee_id == actor.id), пока задача не закрыта.
     """
     is_privileged = actor.is_admin or (
         actor.role is not None and actor.role.code == RoleCode.MANAGER
     )
     if is_privileged:
         return
-    if task.assignee_id != actor.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Изменять статус можно только для задач, назначенных на вас.",
-        )
     if current_status.is_closed:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Нельзя изменять статус закрытой задачи («{current_status.name}»).",
         )
+    if task.is_duty_task:
+        state = await db.get(DutyState, 1)
+        current_duty_id = state.current_user_id if state else None
+        if current_duty_id != actor.id or task.assignee_id != actor.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Работать с дежурной задачей может только текущий активный дежурный.",
+            )
+        return
+    if task.assignee_id != actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Изменять статус можно только для задач, назначенных на вас.",
+        )
+
+
+async def apply_duty_task_status_assignee(
+    db: AsyncSession,
+    task: Task,
+    current_status: TaskStatus,
+    target_status: TaskStatus,
+    actor: User,
+) -> None:
+    """
+    Логика исполнителя для дежурной задачи при смене статуса:
+    - При передаче на ревью (in_review) фиксируется реальный дежурный, отправивший задачу.
+    - При возврате с ревью или из закрытых статусов обратно в активную работу задача
+      снова переводится на текущего активного дежурного.
+    """
+    if not task.is_duty_task:
+        return
+    is_privileged = actor.is_admin or (
+        actor.role is not None and actor.role.code == RoleCode.MANAGER
+    )
+    if target_status.code == SystemStatusCode.IN_REVIEW.value:
+        if not is_privileged:
+            task.assignee_id = actor.id
+        return
+    was_fixed = current_status.is_closed or current_status.code == SystemStatusCode.IN_REVIEW.value
+    is_working_target = not target_status.is_closed and target_status.code != SystemStatusCode.IN_REVIEW.value
+    if was_fixed and is_working_target:
+        state = await db.get(DutyState, 1)
+        if state and state.current_user_id is not None:
+            task.assignee_id = state.current_user_id
 
 
 async def validate_status_transition(
@@ -362,7 +404,7 @@ async def validate_status_transition(
         return
 
     # 0. Проверка принадлежности задачи (руководитель/админ — все, пользователь — только свои открытые)
-    ensure_can_manage_task_status(task, current_status, actor)
+    await ensure_can_manage_task_status(db, task, current_status, actor)
 
     # 1. Права на перевод в закрытый статус
     if target_status.is_closed:
@@ -463,11 +505,12 @@ async def move_task_on_board(
         )
     assert current_status is not None
 
-    ensure_can_manage_task_status(task, current_status, actor)
+    await ensure_can_manage_task_status(db, task, current_status, actor)
     is_cross_column = current_status.id != target_status.id
     if is_cross_column:
         await validate_status_transition(db, task, current_status, target_status, actor)
         apply_closed_audit_fields(task, current_status, target_status, actor)
+        await apply_duty_task_status_assignee(db, task, current_status, target_status, actor)
 
     # Пересчет порядка карточек внутри целевой (и при необходимости исходной) колонки
     target_tasks = list(

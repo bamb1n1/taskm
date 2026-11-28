@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, CheckSquare, MessageSquare, Paperclip } from 'lucide-react';
+import { Calendar, CheckSquare, MessageSquare, Paperclip, Shield } from 'lucide-react';
 import type { Task } from '../../types';
 import {
   PRIORITY_CONFIG,
@@ -170,6 +170,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             <span className="truncate text-xs font-medium text-neutral-700 dark:text-neutral-300">
               {task.assignee.full_name}
             </span>
+            {task.is_duty_task && (
+              <span
+                title="Дежурная задача"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+              >
+                <Shield className="h-2.5 w-2.5" />
+                Деж.
+              </span>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {task.attachments_count > 0 && (

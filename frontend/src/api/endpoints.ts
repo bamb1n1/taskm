@@ -14,6 +14,14 @@ import type {
   ColumnUpdateRequest,
   Comment,
   CurrentUser,
+  DutyCalendarEntry,
+  DutyHandoverDetail,
+  DutyHandoverListResponse,
+  DutyHandoverStatus,
+  DutyHandoverSubmitRequest,
+  DutyState,
+  DutyTemplate,
+  DutyTemplateUpdateRequest,
   EmployeeAnalyticsResponse,
   KanbanBoard,
   LoginRequest,
@@ -340,6 +348,88 @@ export const settingsApi = {
   async updateBranding(appTitle: string): Promise<{ app_title: string }> {
     const { data } = await apiClient.put<{ app_title: string }>('/settings/branding', {
       app_title: appTitle,
+    });
+    return data;
+  },
+};
+
+// =============================================================================
+// 7. Модуль «Дежурства»
+// =============================================================================
+export const dutyApi = {
+  async getState(): Promise<DutyState> {
+    const { data } = await apiClient.get<DutyState>('/duty/state');
+    return data;
+  },
+  async assignInitial(userId: number): Promise<DutyState> {
+    const { data } = await apiClient.post<DutyState>('/duty/assign-initial', {
+      user_id: userId,
+    });
+    return data;
+  },
+  async emergencySwitch(toUserId: number, reason: string): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.post<DutyHandoverDetail>('/duty/emergency-switch', {
+      to_user_id: toUserId,
+      reason,
+    });
+    return data;
+  },
+  async getTemplate(): Promise<DutyTemplate> {
+    const { data } = await apiClient.get<DutyTemplate>('/duty/template');
+    return data;
+  },
+  async updateTemplate(payload: DutyTemplateUpdateRequest): Promise<DutyTemplate> {
+    const { data } = await apiClient.put<DutyTemplate>('/duty/template', payload);
+    return data;
+  },
+  async listHandovers(params?: {
+    status?: DutyHandoverStatus;
+    limit?: number;
+    offset?: number;
+  }): Promise<DutyHandoverListResponse> {
+    const { data } = await apiClient.get<DutyHandoverListResponse>('/duty/handovers', { params });
+    return data;
+  },
+  async submitHandover(payload: DutyHandoverSubmitRequest): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.post<DutyHandoverDetail>('/duty/handovers', payload);
+    return data;
+  },
+  async getHandover(handoverId: number): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.get<DutyHandoverDetail>(`/duty/handovers/${handoverId}`);
+    return data;
+  },
+  async updateHandover(
+    handoverId: number,
+    payload: DutyHandoverSubmitRequest
+  ): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.patch<DutyHandoverDetail>(
+      `/duty/handovers/${handoverId}`,
+      payload
+    );
+    return data;
+  },
+  async cancelHandover(handoverId: number): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.post<DutyHandoverDetail>(
+      `/duty/handovers/${handoverId}/cancel`
+    );
+    return data;
+  },
+  async acceptHandover(handoverId: number, receiverNotes: string): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.post<DutyHandoverDetail>(
+      `/duty/handovers/${handoverId}/accept`,
+      { receiver_notes: receiverNotes }
+    );
+    return data;
+  },
+  async approveHandover(handoverId: number): Promise<DutyHandoverDetail> {
+    const { data } = await apiClient.post<DutyHandoverDetail>(
+      `/duty/handovers/${handoverId}/approve`
+    );
+    return data;
+  },
+  async getCalendar(dateFrom: string, dateTo: string): Promise<DutyCalendarEntry[]> {
+    const { data } = await apiClient.get<DutyCalendarEntry[]>('/duty/calendar', {
+      params: { date_from: dateFrom, date_to: dateTo },
     });
     return data;
   },

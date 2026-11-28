@@ -9,6 +9,7 @@ import {
   LogOut,
   Moon,
   Settings,
+  Shield,
   Sun,
   Users,
 } from 'lucide-react';
@@ -35,7 +36,7 @@ function getInitials(fullName: string): string {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
-  const { user, canAccessSettings, logout } = useAuth();
+  const { user, canAccessSettings, canAccessDuty, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { appTitle } = useBranding();
 
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
       { to: '/board', label: 'Канбан-доска', icon: Kanban, visible: true },
       { to: '/by-employees', label: 'Задачи по сотрудникам', icon: Users, visible: true },
       { to: '/calendar', label: 'Календарь', icon: CalendarDays, visible: true },
+      { to: '/duty', label: 'Дежурства', icon: Shield, visible: canAccessDuty },
       { to: '/analytics', label: 'Аналитика', icon: BarChart3, visible: true },
       {
         to: '/settings',
@@ -53,7 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
         visible: canAccessSettings,
       },
     ],
-    [canAccessSettings]
+    [canAccessSettings, canAccessDuty]
   );
 
   const handleLogout = async () => {
@@ -142,8 +144,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
                 {getInitials(user.full_name)}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
-                  {user.full_name}
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
+                    {user.full_name}
+                  </span>
+                  {user.is_current_duty && (
+                    <span className="shrink-0 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                      Дежурный
+                    </span>
+                  )}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5">
                   <span className="truncate text-xs text-neutral-500 dark:text-neutral-400">

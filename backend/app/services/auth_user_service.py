@@ -18,6 +18,8 @@ from app.core.security import (
     verify_password,
 )
 from app.db.models import (
+    DutyHandover,
+    DutyState,
     Permission,
     PermissionCode,
     Role,
@@ -48,7 +50,7 @@ from app.schemas.auth import (
 )
 
 
-def build_current_user_out(user: User) -> CurrentUserOut:
+def build_current_user_out(user: User, is_current_duty: bool = False) -> CurrentUserOut:
     """Собирает DTO текущего пользователя вместе с вычисленными эффективными правами."""
     effective = sorted(user.resolve_effective_permissions(), key=lambda p: p.value)
     return CurrentUserOut(
@@ -57,12 +59,19 @@ def build_current_user_out(user: User) -> CurrentUserOut:
         full_name=user.full_name,
         role=RoleOut.model_validate(user.role),
         is_active=user.is_active,
+        is_duty_eligible=user.is_duty_eligible,
         must_change_password=user.must_change_password,
         password_changed_at=user.password_changed_at,
         created_at=user.created_at,
         updated_at=user.updated_at,
         effective_permissions=effective,
+        is_current_duty=is_current_duty,
     )
+
+
+async def is_user_current_duty(db: AsyncSession, user_id: int) -> bool:
+    state = await db.get(DutyState, 1)
+    return bool(state is not None and state.current_user_id == user_id)
 
 
 async def authenticate_user(db: AsyncSession, payload: LoginIn) -> TokenOut:
@@ -101,10 +110,11 @@ async def authenticate_user(db: AsyncSession, payload: LoginIn) -> TokenOut:
         username=user.username,
         role_code=user.role.code.value,
     )
+    is_duty = await is_user_current_duty(db, user.id)
     return TokenOut(
         access_token=token,
         expires_in=expires_in,
-        user=build_current_user_out(user),
+        user=build_current_user_out(user, is_current_duty=is_duty),
     )
 
 
@@ -139,10 +149,11 @@ async def change_own_password(
         username=refreshed.username,
         role_code=refreshed.role.code.value,
     )
+    is_duty = await is_user_current_duty(db, refreshed.id)
     return TokenOut(
         access_token=token,
         expires_in=expires_in,
-        user=build_current_user_out(refreshed),
+        user=build_current_user_out(refreshed, is_current_duty=is_duty),
     )
 
 
@@ -205,6 +216,7 @@ async def create_user_by_admin(db: AsyncSession, payload: AdminCreateUserIn) -> 
         password_hash=hash_password(payload.password),
         role_id=role.id,
         is_active=True,
+        is_duty_eligible=payload.is_duty_eligible,
         must_change_password=payload.must_change_password,
         password_changed_at=utc_now_naive(),
     )
@@ -252,8 +264,15 @@ async def update_user_by_admin(
         if new_role is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Роль не найдена.")
         user.role_id = new_role.id
+    if (payload.is_active is False or payload.is_duty_eligible is False) and await is_user_current_duty(db, user.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Нельзя отключить аккаунт или снять допуск к дежурству у текущего активного дежурного. Сначала переключите дежурного.",
+        )
     if payload.is_active is not None:
         user.is_active = payload.is_active
+    if payload.is_duty_eligible is not None:
+        user.is_duty_eligible = payload.is_duty_eligible
     await db.commit()
     updated = await load_user_with_rbac(db, user.id)
     assert updated is not None
@@ -285,6 +304,11 @@ async def delete_user_by_admin(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Нельзя удалить единственного активного Администратора.",
         )
+    if await is_user_current_duty(db, user.id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Нельзя удалить или деактивировать текущего активного дежурного. Сначала переключите дежурного.",
+        )
 
     # Проверяем наличие связанных сущностей с ограничением ON DELETE RESTRICT
     tasks_cnt = (
@@ -302,8 +326,15 @@ async def delete_user_by_admin(
             select(func.count(TaskAttachment.id)).where(TaskAttachment.uploaded_by_id == user_id)
         )
     ).scalar_one()
+    duty_cnt = (
+        await db.execute(
+            select(func.count(DutyHandover.id)).where(
+                (DutyHandover.from_user_id == user_id) | (DutyHandover.to_user_id == user_id)
+            )
+        )
+    ).scalar_one()
 
-    if tasks_cnt > 0 or comments_cnt > 0 or attachments_cnt > 0:
+    if tasks_cnt > 0 or comments_cnt > 0 or attachments_cnt > 0 or duty_cnt > 0:
         user.is_active = False
         user.password_changed_at = utc_now_naive()
         await db.commit()
@@ -312,7 +343,7 @@ async def delete_user_by_admin(
             action="deactivated",
             message=(
                 "Учетная запись деактивирована (физическое удаление невозможно, "
-                "так как за пользователем закреплены задачи, комментарии или вложения)."
+                "так как за пользователем закреплены задачи, комментарии, вложения или история дежурств)."
             ),
         )
 
