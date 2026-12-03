@@ -14,6 +14,7 @@ import {
 import { extractApiErrorMessage } from '../../api/client';
 import { usersApi } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import type { RoleCode, User } from '../../types';
 import { getInitials } from '../../utils/taskHelpers';
 
@@ -25,6 +26,7 @@ const ROLE_OPTIONS: Array<{ value: RoleCode; label: string }> = [
 
 export const UsersAdminTab: React.FC = () => {
   const { user: currentUser, refreshUser } = useAuth();
+  const { dutyModuleEnabled } = useBranding();
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -255,7 +257,7 @@ export const UsersAdminTab: React.FC = () => {
               <tr className="border-b border-neutral-200/80 bg-neutral-50/80 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:border-neutral-800 dark:bg-surface-darkSubtle/60 dark:text-neutral-400">
                 <th className="px-6 py-3.5">Сотрудник</th>
                 <th className="px-6 py-3.5">Роль</th>
-                <th className="px-6 py-3.5">Дежурства</th>
+                {dutyModuleEnabled && <th className="px-6 py-3.5">Дежурства</th>}
                 <th className="px-6 py-3.5">Статус</th>
                 <th className="px-6 py-3.5 text-right">Действия</th>
               </tr>
@@ -302,22 +304,24 @@ export const UsersAdminTab: React.FC = () => {
                         ))}
                       </select>
                     </td>
-                    <td className="px-6 py-4">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleToggleDutyEligible(u)}
-                        className={[
-                          'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
-                          u.is_duty_eligible
-                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300'
-                            : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-400',
-                        ].join(' ')}
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        <span>{u.is_duty_eligible ? 'Допущен' : 'Нет допуска'}</span>
-                      </button>
-                    </td>
+                    {dutyModuleEnabled && (
+                      <td className="px-6 py-4">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleDutyEligible(u)}
+                          className={[
+                            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors',
+                            u.is_duty_eligible
+                              ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300'
+                              : 'border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-400',
+                          ].join(' ')}
+                        >
+                          <Shield className="h-3.5 w-3.5" />
+                          <span>{u.is_duty_eligible ? 'Допущен' : 'Нет допуска'}</span>
+                        </button>
+                      </td>
+                    )}
                     <td className="px-6 py-4">
                       <span
                         className={[
@@ -461,15 +465,17 @@ export const UsersAdminTab: React.FC = () => {
                   className="input-base"
                 />
               </div>
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={newDutyEligible}
-                  onChange={(e) => setNewDutyEligible(e.target.checked)}
-                  className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
-                />
-                <span>Допуск к дежурству</span>
-              </label>
+              {dutyModuleEnabled && (
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={newDutyEligible}
+                    onChange={(e) => setNewDutyEligible(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-300 text-accent focus:ring-accent"
+                  />
+                  <span>Допуск к дежурству</span>
+                </label>
+              )}
               <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
                 <input
                   type="checkbox"

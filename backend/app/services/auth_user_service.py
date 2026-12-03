@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.rbac import load_user_with_rbac
+from app.services.app_settings_service import is_duty_module_enabled
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -70,6 +71,8 @@ def build_current_user_out(user: User, is_current_duty: bool = False) -> Current
 
 
 async def is_user_current_duty(db: AsyncSession, user_id: int) -> bool:
+    if not await is_duty_module_enabled(db):
+        return False
     state = await db.get(DutyState, 1)
     return bool(state is not None and state.current_user_id == user_id)
 

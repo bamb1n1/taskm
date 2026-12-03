@@ -9,7 +9,8 @@ export type PermissionCode =
   | 'task:close'
   | 'task:reopen'
   | 'task:delete'
-  | 'kanban:manage_columns';
+  | 'kanban:manage_columns'
+  | 'recurring:manage';
 
 export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
 
@@ -268,8 +269,9 @@ export interface Task {
   deadline: string; // YYYY-MM-DD
   board_order: number;
   author: UserShort;
-  assignee: UserShort;
+  assignee: UserShort | null;
   is_duty_task: boolean;
+  recurring_rule_id: number | null;
   task_type: TaskType;
   status: Column;
   tags: Tag[];
@@ -367,8 +369,9 @@ export interface CalendarTask {
   priority: TaskPriority;
   task_type: TaskType;
   status: Column;
-  assignee: UserShort;
+  assignee: UserShort | null;
   is_duty_task: boolean;
+  recurring_rule_id: number | null;
   tags: Tag[];
   is_overdue: boolean;
 }
@@ -528,3 +531,54 @@ export interface DutyCalendarEntry {
   status: 'active' | 'submitted' | 'accepted' | 'approved';
   handover_type: 'active' | 'regular' | 'emergency';
 }
+
+// =============================================================================
+// Повторяющиеся задачи (Recurring Tasks)
+// =============================================================================
+export type RecurringScheduleType = 'daily' | 'weekly' | 'monthly' | 'interval_days';
+
+export interface RecurringTaskRule {
+  id: number;
+  title: string;
+  description: string;
+  task_type: TaskType;
+  priority: TaskPriority;
+  assignee: UserShort | null;
+  assign_to_current_duty: boolean;
+  column: Column | null;
+  tags: number[];
+  checklist_template: string[];
+  schedule_type: RecurringScheduleType;
+  interval_value: number;
+  days_of_week: number[] | null;
+  day_of_month: number | null;
+  run_time: string;
+  deadline_offset_hours: number;
+  is_active: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  created_by: UserShort;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RecurringTaskRuleCreateRequest {
+  title: string;
+  description: string;
+  task_type_id: number;
+  priority: TaskPriority;
+  assignee_id?: number | null;
+  assign_to_current_duty?: boolean;
+  column_id?: number | null;
+  tags?: number[];
+  checklist_template?: string[];
+  schedule_type: RecurringScheduleType;
+  interval_value?: number;
+  days_of_week?: number[] | null;
+  day_of_month?: number | null;
+  run_time: string;
+  deadline_offset_hours: number;
+  is_active?: boolean;
+}
+
+export type RecurringTaskRuleUpdateRequest = Partial<RecurringTaskRuleCreateRequest>;

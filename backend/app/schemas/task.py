@@ -205,8 +205,9 @@ class TaskCardOut(BaseModel):
     deadline: date
     board_order: int
     author: UserShortOut
-    assignee: UserShortOut
+    assignee: Optional[UserShortOut] = None
     is_duty_task: bool = False
+    recurring_rule_id: Optional[int] = None
     task_type: TaskTypeOut
     status: KanbanColumnOut
     tags: list[TagOut]
@@ -268,8 +269,9 @@ class CalendarTaskOut(BaseModel):
     priority: TaskPriority
     task_type: TaskTypeOut
     status: KanbanColumnOut
-    assignee: UserShortOut
+    assignee: Optional[UserShortOut] = None
     is_duty_task: bool = False
+    recurring_rule_id: Optional[int] = None
     tags: list[TagOut]
     is_overdue: bool
 

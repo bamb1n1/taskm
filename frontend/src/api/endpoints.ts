@@ -27,6 +27,9 @@ import type {
   LoginRequest,
   MoveTaskRequest,
   PermissionCode,
+  RecurringTaskRule,
+  RecurringTaskRuleCreateRequest,
+  RecurringTaskRuleUpdateRequest,
   RoleCode,
   RolePermissionsMatrix,
   Subtask,
@@ -341,13 +344,22 @@ export const analyticsApi = {
 };
 
 export const settingsApi = {
-  async getBranding(): Promise<{ app_title: string }> {
-    const { data } = await apiClient.get<{ app_title: string }>('/settings/branding');
+  async getBranding(): Promise<{ app_title: string; duty_module_enabled: boolean }> {
+    const { data } = await apiClient.get<{ app_title: string; duty_module_enabled: boolean }>(
+      '/settings/branding'
+    );
     return data;
   },
-  async updateBranding(appTitle: string): Promise<{ app_title: string }> {
-    const { data } = await apiClient.put<{ app_title: string }>('/settings/branding', {
-      app_title: appTitle,
+  async updateBranding(appTitle: string): Promise<{ app_title: string; duty_module_enabled: boolean }> {
+    const { data } = await apiClient.put<{ app_title: string; duty_module_enabled: boolean }>(
+      '/settings/branding',
+      { app_title: appTitle }
+    );
+    return data;
+  },
+  async updateModules(dutyModuleEnabled: boolean): Promise<{ duty_module_enabled: boolean }> {
+    const { data } = await apiClient.put<{ duty_module_enabled: boolean }>('/settings/modules', {
+      duty_module_enabled: dutyModuleEnabled,
     });
     return data;
   },
@@ -435,6 +447,34 @@ export const dutyApi = {
     const { data } = await apiClient.get<DutyCalendarEntry[]>('/duty/calendar', {
       params: { date_from: dateFrom, date_to: dateTo },
     });
+    return data;
+  },
+};
+
+// =============================================================================
+// 8. Повторяющиеся задачи (Recurring Tasks)
+// =============================================================================
+export const recurringApi = {
+  async list(): Promise<RecurringTaskRule[]> {
+    const { data } = await apiClient.get<RecurringTaskRule[]>('/recurring');
+    return data;
+  },
+  async create(payload: RecurringTaskRuleCreateRequest): Promise<RecurringTaskRule> {
+    const { data } = await apiClient.post<RecurringTaskRule>('/recurring', payload);
+    return data;
+  },
+  async update(
+    ruleId: number,
+    payload: RecurringTaskRuleUpdateRequest
+  ): Promise<RecurringTaskRule> {
+    const { data } = await apiClient.patch<RecurringTaskRule>(`/recurring/${ruleId}`, payload);
+    return data;
+  },
+  async delete(ruleId: number): Promise<void> {
+    await apiClient.delete(`/recurring/${ruleId}`);
+  },
+  async runNow(ruleId: number): Promise<TaskDetail> {
+    const { data } = await apiClient.post<TaskDetail>(`/recurring/${ruleId}/run-now`);
     return data;
   },
 };

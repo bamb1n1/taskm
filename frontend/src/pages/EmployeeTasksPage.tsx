@@ -94,6 +94,7 @@ export const EmployeeTasksPage: React.FC<EmployeeTasksPageProps> = ({
   const summaries = useMemo<EmployeeSummary[]>(() => {
     const tasksByUser = new Map<number, Task[]>();
     for (const t of openTasks) {
+      if (!t.assignee) continue;
       const list = tasksByUser.get(t.assignee.id) ?? [];
       list.push(t);
       tasksByUser.set(t.assignee.id, list);

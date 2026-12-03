@@ -13,6 +13,7 @@ import { extractApiErrorMessage } from '../api/client';
 import { calendarApi, dutyApi } from '../api/endpoints';
 import { DutyHandoverModal } from '../components/duty/DutyHandoverModal';
 import { useAuth } from '../context/AuthContext';
+import { useBranding } from '../context/BrandingContext';
 import type { CalendarTask, DutyCalendarEntry } from '../types';
 import { PRIORITY_CONFIG, getInitials } from '../utils/taskHelpers';
 
@@ -71,7 +72,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   refreshKey = 0,
 }) => {
   const navigate = useNavigate();
-  const { hasPermission, canAccessDuty } = useAuth();
+  const { hasPermission, canAccessDuty: roleCanAccessDuty } = useAuth();
+  const { dutyModuleEnabled } = useBranding();
+  const canAccessDuty = dutyModuleEnabled && roleCanAccessDuty;
   const canEditDeadline = hasPermission('task:edit');
   const canCreateTask = hasPermission('task:create');
 
@@ -488,7 +491,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                         onDragStart={(e) => handleDragStart(e, task)}
                         onDragEnd={handleDragEnd}
                         onClick={() => onSelectTask(task.id)}
-                        title={`${task.title} • ${task.assignee.full_name} • ${task.status.name}`}
+                        title={`${task.title} • ${task.assignee?.full_name ?? 'Не назначен'} • ${task.status.name}`}
                         className={[
                           'cursor-pointer rounded-lg border px-2 py-1.5 text-xs transition-all',
                           draggingTaskId === task.id ? 'opacity-40' : '',
@@ -619,7 +622,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                             {task.title}
                           </div>
                           <div className="flex items-center justify-between gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-                            <span className="truncate">{task.assignee.full_name}</span>
+                            <span className="truncate">{task.assignee?.full_name ?? 'Не назначен'}</span>
                           </div>
                         </div>
                       );
@@ -715,7 +718,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">
-                          {getInitials(task.assignee.full_name)}
+                          {task.assignee ? getInitials(task.assignee.full_name) : '?'}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2.5">
@@ -737,7 +740,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                             </span>
                           </div>
                           <div className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                            Исполнитель: {task.assignee.full_name} • Статус: {task.status.name}
+                            Исполнитель: {task.assignee?.full_name ?? 'Не назначен'} • Статус: {task.status.name}
                           </div>
                         </div>
                       </div>

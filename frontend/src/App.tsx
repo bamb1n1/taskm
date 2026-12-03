@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from './components/layout/Layout';
 import { TaskModal } from './components/task/TaskModal';
 import { useAuth } from './context/AuthContext';
+import { useBranding } from './context/BrandingContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { BoardPage } from './pages/BoardPage';
 import { CalendarPage } from './pages/CalendarPage';
@@ -11,6 +12,7 @@ import { EmployeeDetailTasksPage } from './pages/EmployeeDetailTasksPage';
 import { EmployeeTasksPage } from './pages/EmployeeTasksPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyTasksPage } from './pages/MyTasksPage';
+import { RecurringTasksPage } from './pages/RecurringTasksPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 /** Защита маршрутов для авторизованных пользователей */
@@ -42,7 +44,16 @@ const RequireSettingsAccess: React.FC<{ children: React.ReactElement }> = ({ chi
 
 const RequireDutyAccess: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { canAccessDuty } = useAuth();
-  if (!canAccessDuty) {
+  const { dutyModuleEnabled } = useBranding();
+  if (!dutyModuleEnabled || !canAccessDuty) {
+    return <Navigate to="/my-tasks" replace />;
+  }
+  return children;
+};
+
+const RequireRecurringAccess: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { canAccessRecurring } = useAuth();
+  if (!canAccessRecurring) {
     return <Navigate to="/my-tasks" replace />;
   }
   return children;
@@ -139,6 +150,14 @@ export const App: React.FC = () => {
                 onCreateTask={() => openCreateTask()}
                 refreshKey={refreshKey}
               />
+            }
+          />
+          <Route
+            path="recurring"
+            element={
+              <RequireRecurringAccess>
+                <RecurringTasksPage onSelectTask={openTask} onTaskCreated={handleTaskSaved} />
+              </RequireRecurringAccess>
             }
           />
           <Route

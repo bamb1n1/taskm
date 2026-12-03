@@ -9,6 +9,7 @@ import {
 import { ColumnManagerModal } from '../components/kanban/ColumnManagerModal';
 import { TaskCard } from '../components/kanban/TaskCard';
 import { useAuth } from '../context/AuthContext';
+import { useBranding } from '../context/BrandingContext';
 import type { KanbanBoard, KanbanBoardColumn, Tag, Task, TaskType, UserShort } from '../types';
 import { formatDeadlineDate, getDeadlineMeta } from '../utils/taskHelpers';
 
@@ -37,6 +38,7 @@ export const BoardPage: React.FC<BoardPageProps> = ({
   refreshKey = 0,
 }) => {
   const { user, isAdmin, isManager, hasPermission } = useAuth();
+  const { dutyModuleEnabled } = useBranding();
   const canCreateTask = hasPermission('task:create');
   const canManageColumns = hasPermission('kanban:manage_columns');
 
@@ -123,12 +125,13 @@ export const BoardPage: React.FC<BoardPageProps> = ({
     (task: Task): boolean => {
       if (!user) return false;
       if (isAdmin || isManager) return true;
-      if (task.is_duty_task) {
+      if (!task.assignee) return false;
+      if (dutyModuleEnabled && task.is_duty_task) {
         return Boolean(user.is_current_duty && task.assignee.id === user.id && !task.status.is_closed);
       }
       return task.assignee.id === user.id && !task.status.is_closed;
     },
-    [user, isAdmin, isManager]
+    [user, isAdmin, isManager, dutyModuleEnabled]
   );
 
   // Список просроченных открытых задач для блока напоминаний под строкой поиска
@@ -333,7 +336,7 @@ export const BoardPage: React.FC<BoardPageProps> = ({
                   <span className="truncate">
                     Кому:{' '}
                     <span className="font-medium text-neutral-800 dark:text-neutral-200">
-                      {task.assignee.full_name}
+                      {task.assignee?.full_name ?? 'Не назначен'}
                     </span>
                   </span>
                 </div>

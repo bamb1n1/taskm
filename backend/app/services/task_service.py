@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.rbac import ensure_permission, user_has_permission
+from app.services.app_settings_service import is_duty_module_enabled
 from app.core.sanitize import sanitize_rich_html, strip_html_to_text
 from app.core.security import utc_now_naive
 from app.db.models import (
@@ -114,8 +115,9 @@ def map_task_to_card(task: Task) -> TaskCardOut:
         deadline=task.deadline,
         board_order=task.board_order,
         author=UserShortOut.model_validate(task.author),
-        assignee=UserShortOut.model_validate(task.assignee),
+        assignee=UserShortOut.model_validate(task.assignee) if task.assignee else None,
         is_duty_task=task.is_duty_task,
+        recurring_rule_id=task.recurring_rule_id,
         task_type=TaskTypeOut.model_validate(task.task_type),
         status=KanbanColumnOut.model_validate(task.status),
         tags=[TagOut.model_validate(t) for t in task.tags],
@@ -247,7 +249,7 @@ async def _ensure_can_modify_checklist(db: AsyncSession, task: Task, actor: User
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Нельзя изменять чек-лист закрытой задачи.",
         )
-    if task.is_duty_task:
+    if task.is_duty_task and await is_duty_module_enabled(db):
         state = await db.get(DutyState, 1)
         if not (state and state.current_user_id == actor.id and task.assignee_id == actor.id):
             raise HTTPException(
@@ -271,7 +273,7 @@ async def _ensure_can_upload_attachment(db: AsyncSession, task: Task, actor: Use
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Нельзя прикреплять файлы к закрытой задаче.",
         )
-    if task.is_duty_task:
+    if task.is_duty_task and await is_duty_module_enabled(db):
         state = await db.get(DutyState, 1)
         is_curr_duty = bool(state and state.current_user_id == actor.id and task.assignee_id == actor.id)
         if not is_curr_duty and task.author_id != actor.id:
@@ -369,6 +371,11 @@ async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> T
     """Создает новую задачу с проверкой справочников, WIP-лимита и прав на закрытый статус."""
     ensure_permission(actor, PermissionCode.TASK_CREATE)
     if payload.is_duty_task:
+        if not await is_duty_module_enabled(db):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Модуль «Дежурства» отключён администратором.",
+            )
         duty_state = await db.get(DutyState, 1)
         if duty_state is None or duty_state.current_user_id is None:
             raise HTTPException(
@@ -567,6 +574,11 @@ async def update_task(
             _ensure_valid_task_author(author_user, actor)
         task.author_id = payload.author_id
     if "is_duty_task" in fields_set and payload.is_duty_task is not None:
+        if payload.is_duty_task and not await is_duty_module_enabled(db):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Модуль «Дежурства» отключён администратором.",
+            )
         task.is_duty_task = payload.is_duty_task
         if payload.is_duty_task and ("assignee_id" not in fields_set or payload.assignee_id is None):
             duty_state = await db.get(DutyState, 1)
@@ -1101,8 +1113,9 @@ async def get_calendar_tasks(
             priority=t.priority,
             task_type=TaskTypeOut.model_validate(t.task_type),
             status=KanbanColumnOut.model_validate(t.status),
-            assignee=UserShortOut.model_validate(t.assignee),
+            assignee=UserShortOut.model_validate(t.assignee) if t.assignee else None,
             is_duty_task=t.is_duty_task,
+            recurring_rule_id=t.recurring_rule_id,
             tags=[TagOut.model_validate(tag) for tag in t.tags],
             is_overdue=(not t.status.is_closed and t.deadline < today),
         )
@@ -1158,8 +1171,9 @@ async def quick_update_task_deadline(
         priority=task.priority,
         task_type=TaskTypeOut.model_validate(task.task_type),
         status=KanbanColumnOut.model_validate(task.status),
-        assignee=UserShortOut.model_validate(task.assignee),
+        assignee=UserShortOut.model_validate(task.assignee) if task.assignee else None,
         is_duty_task=task.is_duty_task,
+        recurring_rule_id=task.recurring_rule_id,
         tags=[TagOut.model_validate(tag) for tag in task.tags],
         is_overdue=(not task.status.is_closed and task.deadline < today),
     )

@@ -5,6 +5,7 @@ CORS, глобальные обработчики ошибок и подключ
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -17,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal, engine
+from app.services import recurring_service
 from app.services.file_storage import file_storage
 
 logging.basicConfig(
@@ -24,6 +26,24 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("app.main")
+
+
+async def _recurring_scheduler_loop(stop_event: asyncio.Event) -> None:
+    """Легковесный фоновый планировщик повторяющихся задач (интервал 60 секунд)."""
+    logger.info("Планировщик повторяющихся задач запущен (интервал: 60 сек).")
+    while not stop_event.is_set():
+        try:
+            async with AsyncSessionLocal() as session:
+                created = await recurring_service.process_due_rules(session)
+                if created > 0:
+                    logger.info("Планировщик создал повторяющихся задач: %d", created)
+        except Exception:
+            logger.exception("Ошибка в цикле планировщика повторяющихся задач")
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=60.0)
+        except asyncio.TimeoutError:
+            continue
+    logger.info("Планировщик повторяющихся задач остановлен.")
 
 
 @asynccontextmanager
@@ -35,9 +55,18 @@ async def lifespan(_: FastAPI):
         )
     file_storage.ensure_base_dir()
     logger.info("Хранилище вложений готово: %s", file_storage.base_dir)
-    yield
-    await engine.dispose()
-    logger.info("Пул соединений с MySQL закрыт.")
+    stop_event = asyncio.Event()
+    scheduler_task = asyncio.create_task(_recurring_scheduler_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        try:
+            await scheduler_task
+        except Exception:
+            logger.exception("Ошибка при остановке планировщика")
+        await engine.dispose()
+        logger.info("Пул соединений с MySQL закрыт.")
 
 
 _docs_enabled = settings.debug or settings.enable_docs

@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.rbac import require_admin, require_duty_access, require_manager_or_admin
+from app.core.rbac import require_admin, require_duty_access, require_duty_module_enabled, require_manager_or_admin
 from app.db.models import DutyHandoverStatus, User
 from app.db.session import get_db
 from app.schemas.duty import (
@@ -24,7 +24,7 @@ from app.schemas.duty import (
 )
 from app.services import duty_service
 
-router = APIRouter(prefix="/duty", tags=["Дежурства"])
+router = APIRouter(prefix="/duty", tags=["Дежурства"], dependencies=[Depends(require_duty_module_enabled)])
 
 
 @router.get("/state", response_model=DutyStateOut, summary="Текущее состояние дежурства")

@@ -96,6 +96,7 @@ class PermissionCode(enum.StrEnum):
     TASK_REOPEN = "task:reopen"                    # Возврат задачи из закрытого статуса в работу
     TASK_DELETE = "task:delete"                    # Удаление задач
     KANBAN_MANAGE_COLUMNS = "kanban:manage_columns"  # Управление колонками канбана и WIP-лимитами
+    RECURRING_MANAGE = "recurring:manage"            # Управление повторяющимися задачами
 
 
 class TaskPriority(enum.StrEnum):
@@ -126,6 +127,13 @@ class DutyHandoverStatus(enum.StrEnum):
     ACCEPTED = "accepted"
     APPROVED = "approved"
     CANCELLED = "cancelled"
+
+
+class RecurringScheduleType(enum.StrEnum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    INTERVAL_DAYS = "interval_days"
 
 
 # =============================================================================
@@ -541,11 +549,11 @@ class Task(Base, TimestampMixin):
         nullable=False,
         comment="От кого задача (автор / постановщик)",
     )
-    assignee_id: Mapped[int] = mapped_column(
+    assignee_id: Mapped[Optional[int]] = mapped_column(
         Integer,
         ForeignKey("users.id", ondelete="RESTRICT"),
-        nullable=False,
-        comment="Ответственный исполнитель задачи",
+        nullable=True,
+        comment="Ответственный исполнитель задачи (может быть NULL для автозадач без дежурного)",
     )
     is_duty_task: Mapped[bool] = mapped_column(
         Boolean,
@@ -553,6 +561,12 @@ class Task(Base, TimestampMixin):
         default=False,
         server_default="0",
         comment="Является ли задача дежурной (переходит на нового дежурного при смене)",
+    )
+    recurring_rule_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("recurring_task_rules.id", ondelete="SET NULL"),
+        nullable=True,
+        comment="Правило повторяющейся задачи, создавшее эту задачу",
     )
     priority: Mapped[TaskPriority] = mapped_column(
         SAEnum(TaskPriority, native_enum=False, length=16, validate_strings=True, values_callable=_enum_values),
@@ -598,7 +612,7 @@ class Task(Base, TimestampMixin):
     author: Mapped[User] = relationship(
         "User", foreign_keys=[author_id], back_populates="authored_tasks"
     )
-    assignee: Mapped[User] = relationship(
+    assignee: Mapped[Optional[User]] = relationship(
         "User", foreign_keys=[assignee_id], back_populates="assigned_tasks"
     )
     closed_by: Mapped[Optional[User]] = relationship(
@@ -896,3 +910,59 @@ class DutyHandover(Base, TimestampMixin):
     from_user: Mapped[Optional[User]] = relationship("User", foreign_keys=[from_user_id])
     to_user: Mapped[Optional[User]] = relationship("User", foreign_keys=[to_user_id])
     approved_by: Mapped[Optional[User]] = relationship("User", foreign_keys=[approved_by_id])
+
+
+class RecurringTaskRule(Base, TimestampMixin):
+    """Правило автоматической генерации повторяющихся задач."""
+    __tablename__ = "recurring_task_rules"
+    __table_args__ = (
+        Index("ix_recurring_rules_active_next_run", "is_active", "next_run_at"),
+        Index("ix_recurring_rules_created_by_id", "created_by_id"),
+        MYSQL_TABLE_KWARGS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    task_type_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("task_types.id", ondelete="RESTRICT"), nullable=False
+    )
+    priority: Mapped[TaskPriority] = mapped_column(
+        SAEnum(TaskPriority, native_enum=False, length=16, validate_strings=True, values_callable=_enum_values),
+        nullable=False,
+        default=TaskPriority.MEDIUM,
+        server_default=TaskPriority.MEDIUM.value,
+    )
+    assignee_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    assign_to_current_duty: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    column_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("task_statuses.id", ondelete="SET NULL"), nullable=True
+    )
+    tags: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    checklist_template: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    schedule_type: Mapped[RecurringScheduleType] = mapped_column(
+        SAEnum(RecurringScheduleType, native_enum=False, length=24, validate_strings=True, values_callable=_enum_values),
+        nullable=False,
+        default=RecurringScheduleType.DAILY,
+        server_default=RecurringScheduleType.DAILY.value,
+    )
+    interval_value: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    days_of_week: Mapped[Optional[list[int]]] = mapped_column(JSON, nullable=True)
+    day_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    run_time: Mapped[str] = mapped_column(String(5), nullable=False, default="09:00", server_default="09:00")
+    deadline_offset_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=24, server_default="24")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_by_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+
+    task_type: Mapped[TaskType] = relationship("TaskType")
+    assignee: Mapped[Optional[User]] = relationship("User", foreign_keys=[assignee_id])
+    column: Mapped[Optional[TaskStatus]] = relationship("TaskStatus")
+    created_by: Mapped[User] = relationship("User", foreign_keys=[created_by_id])

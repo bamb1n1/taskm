@@ -105,6 +105,11 @@ DEFAULT_PERMISSIONS: list[dict[str, object]] = [
         "name": "Управление колонками канбана",
         "description": "Разрешает создавать, переименовывать, сортировать колонки канбана и задавать WIP-лимиты.",
     },
+    {
+        "code": PermissionCode.RECURRING_MANAGE,
+        "name": "Управление повторяющимися задачами",
+        "description": "Разрешает создавать, редактировать, запускать и удалять правила автосоздания задач.",
+    },
 ]
 
 # Дефолтная матрица прав для каждой роли
@@ -117,6 +122,7 @@ DEFAULT_ROLE_PERMISSION_MATRIX: dict[RoleCode, dict[PermissionCode, bool]] = {
         PermissionCode.TASK_REOPEN: True,
         PermissionCode.TASK_DELETE: False,
         PermissionCode.KANBAN_MANAGE_COLUMNS: True,
+        PermissionCode.RECURRING_MANAGE: True,
     },
     RoleCode.USER: {
         PermissionCode.TASK_CREATE: True,
@@ -125,6 +131,7 @@ DEFAULT_ROLE_PERMISSION_MATRIX: dict[RoleCode, dict[PermissionCode, bool]] = {
         PermissionCode.TASK_REOPEN: False,
         PermissionCode.TASK_DELETE: False,
         PermissionCode.KANBAN_MANAGE_COLUMNS: False,
+        PermissionCode.RECURRING_MANAGE: False,
     },
 }
 
@@ -352,11 +359,15 @@ async def seed_initial_admin(session: AsyncSession, admin_role: Role) -> None:
 
 
 async def seed_app_settings(session: AsyncSession) -> None:
-    """Создает базовые системные настройки (название приложения), если их еще нет."""
+    """Создает базовые системные настройки, если их еще нет."""
     existing = await session.get(AppSetting, "app_title")
     if existing is None:
         session.add(AppSetting(key="app_title", value="Таск-менеджер"))
         logger.info("Создана настройка по умолчанию: app_title='Таск-менеджер'")
+    duty_flag = await session.get(AppSetting, "duty_module_enabled")
+    if duty_flag is None:
+        session.add(AppSetting(key="duty_module_enabled", value="true"))
+        logger.info("Создана настройка по умолчанию: duty_module_enabled='true'")
 
 
 async def seed_duty_defaults(session: AsyncSession) -> None:

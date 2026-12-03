@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import ensure_permission
+from app.services.app_settings_service import is_duty_module_enabled
 from app.core.security import utc_now_naive
 from app.db.models import (
     DutyState,
@@ -339,7 +340,7 @@ async def ensure_can_manage_task_status(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Нельзя изменять статус закрытой задачи («{current_status.name}»).",
         )
-    if task.is_duty_task:
+    if task.is_duty_task and await is_duty_module_enabled(db):
         state = await db.get(DutyState, 1)
         current_duty_id = state.current_user_id if state else None
         if current_duty_id != actor.id or task.assignee_id != actor.id:
@@ -368,7 +369,7 @@ async def apply_duty_task_status_assignee(
     - При возврате с ревью или из закрытых статусов обратно в активную работу задача
       снова переводится на текущего активного дежурного.
     """
-    if not task.is_duty_task:
+    if not task.is_duty_task or not await is_duty_module_enabled(db):
         return
     is_privileged = actor.is_admin or (
         actor.role is not None and actor.role.code == RoleCode.MANAGER

@@ -23,7 +23,7 @@ type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'general';
 
 export const SettingsPage: React.FC = () => {
   const { isAdmin, hasPermission } = useAuth();
-  const { appTitle, updateAppTitle } = useBranding();
+  const { appTitle, dutyModuleEnabled, updateAppTitle, updateDutyModuleEnabled } = useBranding();
   const canManageColumns = hasPermission('kanban:manage_columns');
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'columns');
@@ -34,6 +34,9 @@ export const SettingsPage: React.FC = () => {
   const [titleBusy, setTitleBusy] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
   const [titleNotice, setTitleNotice] = useState<string | null>(null);
+  const [moduleBusy, setModuleBusy] = useState(false);
+  const [moduleError, setModuleError] = useState<string | null>(null);
+  const [moduleNotice, setModuleNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setTitleInput(appTitle);
@@ -71,6 +74,24 @@ export const SettingsPage: React.FC = () => {
       setTitleError(extractApiErrorMessage(err, 'Не удалось сохранить название приложения.'));
     } finally {
       setTitleBusy(false);
+    }
+  };
+
+  const handleToggleDutyModule = async () => {
+    setModuleError(null);
+    setModuleNotice(null);
+    setModuleBusy(true);
+    try {
+      const next = await updateDutyModuleEnabled(!dutyModuleEnabled);
+      setModuleNotice(
+        next
+          ? 'Модуль «Дежурства» включён.'
+          : 'Модуль «Дежурства» отключён (скрыт в интерфейсе и заблокирован в API).'
+      );
+    } catch (err) {
+      setModuleError(extractApiErrorMessage(err, 'Не удалось обновить состояние модуля.'));
+    } finally {
+      setModuleBusy(false);
     }
   };
 
@@ -178,6 +199,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
       {activeTab === 'general' && isAdmin && (
+        <div className="space-y-5">
         <form onSubmit={handleSaveAppTitle} className="card-surface max-w-2xl space-y-4 p-6">
           <div>
             <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
@@ -220,6 +242,69 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
         </form>
+
+        <div className="card-surface max-w-2xl space-y-4 p-6">
+          <div>
+            <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+              Модули системы
+            </h2>
+            <p className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
+              Глобальное включение и отключение подключаемых модулей для всех пользователей.
+            </p>
+          </div>
+          {moduleError && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{moduleError}</span>
+            </div>
+          )}
+          {moduleNotice && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{moduleNotice}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200/80 bg-neutral-50/70 px-4 py-3.5 dark:border-neutral-800 dark:bg-surface-darkSubtle/60">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
+                <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Модуль дежурств</span>
+                <span
+                  className={[
+                    'rounded-md px-2 py-0.5 text-[11px] font-semibold',
+                    dutyModuleEnabled
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
+                  ].join(' ')}
+                >
+                  {dutyModuleEnabled ? 'Вкл' : 'Выкл'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Раздел «Дежурства», передача смен, слой в календаре и назначение задач на текущего дежурного.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={dutyModuleEnabled}
+              disabled={moduleBusy}
+              onClick={handleToggleDutyModule}
+              className={[
+                'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50',
+                dutyModuleEnabled ? 'bg-accent dark:bg-accent-dark' : 'bg-neutral-300 dark:bg-neutral-700',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform',
+                  dutyModuleEnabled ? 'translate-x-6' : 'translate-x-1',
+                ].join(' ')}
+              />
+            </button>
+          </div>
+        </div>
+        </div>
       )}
     </div>
   );

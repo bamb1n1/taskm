@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, CheckSquare, MessageSquare, Paperclip, Shield } from 'lucide-react';
+import { Calendar, CheckSquare, MessageSquare, Paperclip, Repeat, Shield } from 'lucide-react';
+import { useBranding } from '../../context/BrandingContext';
 import type { Task } from '../../types';
 import {
   PRIORITY_CONFIG,
@@ -29,7 +30,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   onDragEnd,
   onDragOverCard,
 }) => {
+  const { dutyModuleEnabled } = useBranding();
   const priority = PRIORITY_CONFIG[task.priority];
+  const assigneeName = task.assignee?.full_name ?? 'Не назначен';
   const deadlineMeta = getDeadlineMeta(task.deadline, task.status.is_closed);
   const startDateLabel = formatTaskStartDate(task);
   const hasChecklist = task.checklist_total > 0;
@@ -162,21 +165,29 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         <div className="flex items-center justify-between gap-2 border-t border-neutral-100 pt-3 dark:border-neutral-800/80">
           <div
             className="flex min-w-0 items-center gap-2"
-            title={`Исполнитель: ${task.assignee.full_name} • Начало: ${startDateLabel}`}
+            title={`Исполнитель: ${assigneeName} • Начало: ${startDateLabel}`}
           >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] font-semibold text-white dark:bg-neutral-200 dark:text-neutral-900">
-              {getInitials(task.assignee.full_name)}
+              {task.assignee ? getInitials(task.assignee.full_name) : '?'}
             </div>
             <span className="truncate text-xs font-medium text-neutral-700 dark:text-neutral-300">
-              {task.assignee.full_name}
+              {assigneeName}
             </span>
-            {task.is_duty_task && (
+            {dutyModuleEnabled && task.is_duty_task && (
               <span
                 title="Дежурная задача"
                 className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
               >
                 <Shield className="h-2.5 w-2.5" />
                 Деж.
+              </span>
+            )}
+            {task.recurring_rule_id !== null && (
+              <span
+                title="Создана автоматически по правилу повторения"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+              >
+                <Repeat className="h-2.5 w-2.5" />
               </span>
             )}
           </div>

@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Lock,
+  Repeat,
   Save,
   Tag as TagIcon,
   Trash2,
@@ -13,6 +14,7 @@ import {
 import { extractApiErrorMessage } from '../../api/client';
 import { kanbanApi, tagsApi, taskTypesApi, tasksApi, usersApi } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import type {
   Attachment,
   Column,
@@ -56,6 +58,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   onSaved,
 }) => {
   const { user, isAdmin, isManager, hasPermission } = useAuth();
+  const { dutyModuleEnabled } = useBranding();
   const isCreateMode = taskId === null;
 
   // Права текущего пользователя
@@ -113,7 +116,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setTitle(detail.title);
     setDescription(detail.description);
     setAuthorId(detail.author.id);
-    setAssigneeId(detail.assignee.id);
+    setAssigneeId(detail.assignee?.id ?? 0);
     setIsDutyTask(Boolean(detail.is_duty_task));
     setPriority(detail.priority);
     setTaskTypeId(detail.task_type.id);
@@ -191,7 +194,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const isOwnTask = Boolean(
     task &&
       user &&
-      (task.is_duty_task
+      task.assignee &&
+      (dutyModuleEnabled && task.is_duty_task
         ? user.is_current_duty && task.assignee.id === user.id
         : task.assignee.id === user.id)
   );
@@ -200,7 +204,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       task &&
       (task.status.is_closed || task.status.code === 'in_review')
   );
-  const canSelectDutyOption = canAssignOthers || Boolean(user?.is_current_duty);
+  const canSelectDutyOption =
+    dutyModuleEnabled && (canAssignOthers || Boolean(user?.is_current_duty));
   const isTaskAuthor = Boolean(task && user && task.author.id === user.id);
   const canChangeStatus = isCreateMode
     ? canEditFields
@@ -271,8 +276,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           title: title.trim(),
           description: description.trim(),
           author_id: canAssignOthers ? (authorId || undefined) : (user?.id ?? undefined),
-          assignee_id: isDutyTask ? undefined : canAssignOthers ? assigneeId : (user?.id ?? assigneeId),
-          is_duty_task: isDutyTask,
+          assignee_id: dutyModuleEnabled && isDutyTask ? undefined : canAssignOthers ? assigneeId : (user?.id ?? assigneeId),
+          is_duty_task: dutyModuleEnabled ? isDutyTask : false,
           priority,
           task_type_id: taskTypeId,
           status_id: statusId || undefined,
@@ -292,8 +297,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             title: title.trim(),
             description: description.trim(),
             author_id: authorId,
-            assignee_id: isDutyTask && !isDutyAssigneeFixed ? undefined : assigneeId,
-            is_duty_task: isDutyTask,
+            assignee_id: dutyModuleEnabled && isDutyTask && !isDutyAssigneeFixed ? undefined : (assigneeId || undefined),
+            is_duty_task: dutyModuleEnabled ? isDutyTask : undefined,
             priority,
             task_type_id: taskTypeId,
             status_id: statusId,
@@ -710,8 +715,19 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
             {/* Правая колонка: Панель полей задачи с визуальной блокировкой по RBAC */}
             <aside className="space-y-4 overflow-y-auto bg-white px-6 py-6 dark:bg-surface-dark">
-              <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                Параметры задачи
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  Параметры задачи
+                </div>
+                {!isCreateMode && task?.recurring_rule_id !== null && task?.recurring_rule_id !== undefined && (
+                  <span
+                    title="Создана автоматически по правилу повторения"
+                    className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                  >
+                    <Repeat className="h-3 w-3" />
+                    Автозадача
+                  </span>
+                )}
               </div>
 
               {/* Статус */}
@@ -841,13 +857,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 <select
                   id="task-assignee-select"
                   value={
-                    isDutyTask && !isDutyAssigneeFixed
+                    dutyModuleEnabled && isDutyTask && !isDutyAssigneeFixed
                       ? '__duty__'
                       : String(canAssignOthers || !isCreateMode ? assigneeId : (user?.id ?? assigneeId))
                   }
                   disabled={
                     !canEditFields ||
-                    (!canAssignOthers && !(isCreateMode && user?.is_current_duty)) ||
+                    (!canAssignOthers && !(isCreateMode && dutyModuleEnabled && user?.is_current_duty)) ||
                     isSaving
                   }
                   onChange={(e) => {
@@ -862,9 +878,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   }}
                   className="input-base"
                 >
-                  {(canSelectDutyOption || (isDutyTask && !isDutyAssigneeFixed)) && !isDutyAssigneeFixed && (
+                  {assigneeId === 0 && !isDutyTask && (
+                    <option value="0">Не назначен</option>
+                  )}
+                  {dutyModuleEnabled && (canSelectDutyOption || (isDutyTask && !isDutyAssigneeFixed)) && !isDutyAssigneeFixed && (
                     <option value="__duty__">
-                      {!isCreateMode && task?.is_duty_task
+                      {!isCreateMode && task?.is_duty_task && task.assignee
                         ? `Дежурный (${task.assignee.full_name})`
                         : 'Дежурный (текущий активный)'}
                     </option>
@@ -880,7 +899,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                     </option>
                   ))}
                 </select>
-                {isDutyTask && (
+                {dutyModuleEnabled && isDutyTask && (
                   <p className="mt-1 text-[11px] text-indigo-600 dark:text-indigo-400">
                     {isDutyAssigneeFixed
                       ? 'Дежурная задача (исполнитель зафиксирован для ревью/аналитики)'
