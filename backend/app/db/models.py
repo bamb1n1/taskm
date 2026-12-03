@@ -136,6 +136,12 @@ class RecurringScheduleType(enum.StrEnum):
     INTERVAL_DAYS = "interval_days"
 
 
+class KbEditPolicy(enum.StrEnum):
+    ALL = "all"
+    PRIVILEGED = "privileged"
+    SPECIFIC = "specific"
+
+
 # =============================================================================
 # 1. Пользователи, роли и гибкий RBAC
 # =============================================================================
@@ -953,8 +959,7 @@ class RecurringTaskRule(Base, TimestampMixin):
     interval_value: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     days_of_week: Mapped[Optional[list[int]]] = mapped_column(JSON, nullable=True)
     day_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    run_time: Mapped[str] = mapped_column(String(5), nullable=False, default="09:00", server_default="09:00")
-    deadline_offset_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=24, server_default="24")
+    deadline_offset_days: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
     next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -966,3 +971,75 @@ class RecurringTaskRule(Base, TimestampMixin):
     assignee: Mapped[Optional[User]] = relationship("User", foreign_keys=[assignee_id])
     column: Mapped[Optional[TaskStatus]] = relationship("TaskStatus")
     created_by: Mapped[User] = relationship("User", foreign_keys=[created_by_id])
+
+
+kb_page_editors = Table(
+    "kb_page_editors",
+    Base.metadata,
+    Column("page_id", Integer, ForeignKey("kb_pages.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    **MYSQL_TABLE_KWARGS,
+)
+
+
+class KbPage(Base, TimestampMixin):
+    """Страница базы знаний (иерархическая Wiki без комментариев и вложений)."""
+    __tablename__ = "kb_pages"
+    __table_args__ = (
+        Index("ix_kb_pages_parent_id", "parent_id"),
+        Index("ix_kb_pages_position", "position"),
+        MYSQL_TABLE_KWARGS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("kb_pages.id", ondelete="RESTRICT"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    color_hex: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    edit_policy: Mapped[KbEditPolicy] = mapped_column(
+        SAEnum(KbEditPolicy, native_enum=False, length=32, validate_strings=True, values_callable=_enum_values),
+        nullable=False,
+        default=KbEditPolicy.ALL,
+        server_default=KbEditPolicy.ALL.value,
+    )
+    created_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    updated_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+
+    created_by: Mapped[User] = relationship("User", foreign_keys=[created_by_id])
+    updated_by: Mapped[User] = relationship("User", foreign_keys=[updated_by_id])
+    allowed_editors: Mapped[list[User]] = relationship("User", secondary=kb_page_editors)
+
+
+class KbPageRevision(Base):
+    """Факт правки страницы базы знаний (только кто и когда)."""
+    __tablename__ = "kb_page_revisions"
+    __table_args__ = (
+        Index("ix_kb_page_revisions_page_id_edited_at", "page_id", "edited_at"),
+        MYSQL_TABLE_KWARGS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    page_id: Mapped[int] = mapped_column(Integer, ForeignKey("kb_pages.id", ondelete="CASCADE"), nullable=False)
+    edited_by_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    edited_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+    edited_by: Mapped[User] = relationship("User")
+
+
+class Contact(Base, TimestampMixin):
+    """Запись справочника контактов."""
+    __tablename__ = "contacts"
+    __table_args__ = (
+        Index("ix_contacts_full_name", "full_name"),
+        MYSQL_TABLE_KWARGS,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    phones: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    organization: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    department: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_by_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

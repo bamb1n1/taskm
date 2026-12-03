@@ -2,7 +2,9 @@ import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
+  Phone,
   CheckSquare,
   Kanban,
   KeyRound,
@@ -39,7 +41,7 @@ function getInitials(fullName: string): string {
 export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
   const { user, canAccessSettings, canAccessDuty, canAccessRecurring, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const { appTitle, dutyModuleEnabled } = useBranding();
+  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled } = useBranding();
 
   const navItems = useMemo<NavItem[]>(
     () => [
@@ -49,6 +51,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
       { to: '/calendar', label: 'Календарь', icon: CalendarDays, visible: true },
       { to: '/recurring', label: 'Повторяющиеся', icon: Repeat, visible: canAccessRecurring },
       { to: '/duty', label: 'Дежурства', icon: Shield, visible: dutyModuleEnabled && canAccessDuty },
+      { to: '/knowledge', label: 'База знаний', icon: BookOpen, visible: kbModuleEnabled },
+      { to: '/contacts', label: 'Контакты', icon: Phone, visible: contactsModuleEnabled },
       { to: '/analytics', label: 'Аналитика', icon: BarChart3, visible: true },
       {
         to: '/settings',
@@ -57,7 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
         visible: canAccessSettings,
       },
     ],
-    [canAccessSettings, canAccessDuty, canAccessRecurring, dutyModuleEnabled]
+    [canAccessSettings, canAccessDuty, canAccessRecurring, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled]
   );
 
   const handleLogout = async () => {

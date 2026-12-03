@@ -364,10 +364,10 @@ async def seed_app_settings(session: AsyncSession) -> None:
     if existing is None:
         session.add(AppSetting(key="app_title", value="Таск-менеджер"))
         logger.info("Создана настройка по умолчанию: app_title='Таск-менеджер'")
-    duty_flag = await session.get(AppSetting, "duty_module_enabled")
-    if duty_flag is None:
-        session.add(AppSetting(key="duty_module_enabled", value="true"))
-        logger.info("Создана настройка по умолчанию: duty_module_enabled='true'")
+    for flag_key in ("duty_module_enabled", "kb_module_enabled", "contacts_module_enabled"):
+        if await session.get(AppSetting, flag_key) is None:
+            session.add(AppSetting(key=flag_key, value="true"))
+            logger.info("Создана настройка по умолчанию: %s='true'", flag_key)
 
 
 async def seed_duty_defaults(session: AsyncSession) -> None:

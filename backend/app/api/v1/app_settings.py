@@ -1,9 +1,8 @@
-"""
-Эндпоинты общих настроек интерфейса (название приложения в шапке/сайдбаре).
-"""
+"""Эндпоинты общих настроек интерфейса и подключаемых модулей."""
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -12,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rbac import require_admin
 from app.db.models import AppSetting, User
 from app.db.session import get_db
-from app.services.app_settings_service import is_duty_module_enabled, set_duty_module_enabled
+from app.services.app_settings_service import get_all_module_flags, set_module_flags
 
 router = APIRouter(prefix="/settings", tags=["Настройки"])
 
@@ -23,6 +22,8 @@ _CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 class BrandingOut(BaseModel):
     app_title: str
     duty_module_enabled: bool = True
+    kb_module_enabled: bool = True
+    contacts_module_enabled: bool = True
 
 
 class BrandingUpdateIn(BaseModel):
@@ -31,25 +32,25 @@ class BrandingUpdateIn(BaseModel):
 
 class ModulesSettingsOut(BaseModel):
     duty_module_enabled: bool
+    kb_module_enabled: bool
+    contacts_module_enabled: bool
 
 
 class ModulesSettingsUpdateIn(BaseModel):
-    duty_module_enabled: bool
+    duty_module_enabled: Optional[bool] = None
+    kb_module_enabled: Optional[bool] = None
+    contacts_module_enabled: Optional[bool] = None
 
 
 @router.get("/branding", response_model=BrandingOut, summary="Получить название приложения и активные модули")
 async def get_branding(db: AsyncSession = Depends(get_db)) -> BrandingOut:
     row = await db.get(AppSetting, "app_title")
     title = row.value.strip() if row and row.value.strip() else DEFAULT_APP_TITLE
-    duty_enabled = await is_duty_module_enabled(db)
-    return BrandingOut(app_title=title, duty_module_enabled=duty_enabled)
+    flags = await get_all_module_flags(db)
+    return BrandingOut(app_title=title, **flags)
 
 
-@router.put(
-    "/branding",
-    response_model=BrandingOut,
-    summary="[Админ] Изменить название приложения",
-)
+@router.put("/branding", response_model=BrandingOut, summary="[Админ] Изменить название приложения")
 async def update_branding(
     payload: BrandingUpdateIn,
     _: User = Depends(require_admin),
@@ -67,24 +68,25 @@ async def update_branding(
     else:
         row.value = clean_title
     await db.commit()
-    duty_enabled = await is_duty_module_enabled(db)
-    return BrandingOut(app_title=clean_title, duty_module_enabled=duty_enabled)
+    flags = await get_all_module_flags(db)
+    return BrandingOut(app_title=clean_title, **flags)
 
 
 @router.get("/modules", response_model=ModulesSettingsOut, summary="Получить состояние подключаемых модулей")
 async def get_modules_settings(db: AsyncSession = Depends(get_db)) -> ModulesSettingsOut:
-    return ModulesSettingsOut(duty_module_enabled=await is_duty_module_enabled(db))
+    return ModulesSettingsOut(**(await get_all_module_flags(db)))
 
 
-@router.put(
-    "/modules",
-    response_model=ModulesSettingsOut,
-    summary="[Админ] Включить или отключить модули системы",
-)
+@router.put("/modules", response_model=ModulesSettingsOut, summary="[Админ] Включить или отключить модули системы")
 async def update_modules_settings(
     payload: ModulesSettingsUpdateIn,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ModulesSettingsOut:
-    enabled = await set_duty_module_enabled(db, payload.duty_module_enabled)
-    return ModulesSettingsOut(duty_module_enabled=enabled)
+    flags = await set_module_flags(
+        db,
+        duty_module_enabled=payload.duty_module_enabled,
+        kb_module_enabled=payload.kb_module_enabled,
+        contacts_module_enabled=payload.contacts_module_enabled,
+    )
+    return ModulesSettingsOut(**flags)

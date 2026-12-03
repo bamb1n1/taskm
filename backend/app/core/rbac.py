@@ -29,7 +29,11 @@ from app.db.models import (
     UserPermissionOverride,
 )
 from app.db.session import get_db
-from app.services.app_settings_service import is_duty_module_enabled
+from app.services.app_settings_service import (
+    is_contacts_module_enabled,
+    is_duty_module_enabled,
+    is_kb_module_enabled,
+)
 
 # auto_error=False позволяет прозрачно перейти к чтению cookie, если Bearer не передан
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -161,11 +165,26 @@ async def require_manager_or_admin(current_user: User = Depends(get_current_user
 
 
 async def require_duty_module_enabled(db: AsyncSession = Depends(get_db)) -> None:
-    """Guard: блокирует доступ к API модуля «Дежурства», если модуль отключён администратором."""
     if not await is_duty_module_enabled(db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Модуль «Дежурства» отключён администратором в настройках системы.",
+        )
+
+
+async def require_kb_module_enabled(db: AsyncSession = Depends(get_db)) -> None:
+    if not await is_kb_module_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Модуль «База знаний» отключён администратором в настройках системы.",
+        )
+
+
+async def require_contacts_module_enabled(db: AsyncSession = Depends(get_db)) -> None:
+    if not await is_contacts_module_enabled(db):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Модуль «Контакты» отключён администратором в настройках системы.",
         )
 
 

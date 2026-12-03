@@ -62,9 +62,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
   const [intervalValue, setIntervalValue] = useState<number>(2);
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>([0]);
   const [dayOfMonth, setDayOfMonth] = useState<number>(1);
-  const [runTime, setRunTime] = useState<string>('09:00');
-  const [deadlineUnit, setDeadlineUnit] = useState<'hours' | 'days'>('hours');
-  const [deadlineValue, setDeadlineValue] = useState<number>(24);
+  const [deadlineDays, setDeadlineDays] = useState<number>(1);
   const [isActive, setIsActive] = useState(true);
 
   const [busy, setBusy] = useState(false);
@@ -90,14 +88,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
       setIntervalValue(rule.interval_value || 1);
       setDaysOfWeek(rule.days_of_week && rule.days_of_week.length > 0 ? rule.days_of_week : [0]);
       setDayOfMonth(rule.day_of_month || 1);
-      setRunTime(rule.run_time || '09:00');
-      if (rule.deadline_offset_hours >= 24 && rule.deadline_offset_hours % 24 === 0) {
-        setDeadlineUnit('days');
-        setDeadlineValue(rule.deadline_offset_hours / 24);
-      } else {
-        setDeadlineUnit('hours');
-        setDeadlineValue(rule.deadline_offset_hours || 24);
-      }
+      setDeadlineDays(rule.deadline_offset_days || 1);
       setIsActive(rule.is_active);
     } else {
       setTitle('');
@@ -114,9 +105,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
       setIntervalValue(2);
       setDaysOfWeek([0]);
       setDayOfMonth(1);
-      setRunTime('09:00');
-      setDeadlineUnit('hours');
-      setDeadlineValue(24);
+      setDeadlineDays(1);
       setIsActive(true);
     }
   }, [isOpen, rule, taskTypes, columns, users]);
@@ -157,10 +146,6 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
       setError('Выберите хотя бы один день недели.');
       return;
     }
-    const deadlineOffsetHours = Math.max(
-      1,
-      deadlineUnit === 'days' ? Math.round(deadlineValue * 24) : Math.round(deadlineValue)
-    );
     const payload = {
       title: title.trim(),
       description: description.trim(),
@@ -175,8 +160,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
       interval_value: scheduleType === 'interval_days' ? Math.max(1, intervalValue) : 1,
       days_of_week: scheduleType === 'weekly' ? daysOfWeek : null,
       day_of_month: scheduleType === 'monthly' ? Math.max(1, Math.min(31, dayOfMonth)) : null,
-      run_time: runTime,
-      deadline_offset_hours: deadlineOffsetHours,
+      deadline_offset_days: Math.max(1, Math.min(365, Math.round(deadlineDays))),
       is_active: isActive,
     };
 
@@ -212,7 +196,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
               {isEdit ? 'Редактировать правило повторения' : 'Новое правило повторяющейся задачи'}
             </h2>
             <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              Задачи будут автоматически создаваться планировщиком по заданному расписанию (время UTC).
+              Задачи автоматически создаются в нужный календарный день со сроком выполнения в днях.
             </p>
           </div>
           <button
@@ -363,7 +347,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
             <div className="text-sm font-semibold text-neutral-900 dark:text-white">
               Расписание и дедлайн
             </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-400">
                   Периодичность
@@ -382,41 +366,17 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-400">
-                  Время запуска (UTC)
+                  Срок выполнения (в днях)
                 </label>
                 <input
-                  type="time"
-                  required
-                  value={runTime}
-                  onChange={(e) => setRunTime(e.target.value)}
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={deadlineDays}
+                  onChange={(e) => setDeadlineDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))}
                   disabled={busy}
                   className="input-base"
                 />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-400">
-                  Срок выполнения (дедлайн)
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={deadlineUnit === 'days' ? 365 : 8760}
-                    value={deadlineValue}
-                    onChange={(e) => setDeadlineValue(Math.max(1, Number(e.target.value) || 1))}
-                    disabled={busy}
-                    className="input-base w-24"
-                  />
-                  <select
-                    value={deadlineUnit}
-                    onChange={(e) => setDeadlineUnit(e.target.value as 'hours' | 'days')}
-                    disabled={busy}
-                    className="input-base flex-1"
-                  >
-                    <option value="hours">часов</option>
-                    <option value="days">дней</option>
-                  </select>
-                </div>
               </div>
             </div>
 

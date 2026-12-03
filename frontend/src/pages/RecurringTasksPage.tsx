@@ -36,28 +36,25 @@ const WEEKDAY_NAMES_ACC = [
 const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 function formatScheduleText(rule: RecurringTaskRule): string {
-  const timeStr = rule.run_time || '09:00';
   switch (rule.schedule_type) {
     case 'daily':
-      return `Ежедневно в ${timeStr}`;
+      return 'Ежедневно';
     case 'interval_days':
-      return rule.interval_value === 1
-        ? `Ежедневно в ${timeStr}`
-        : `Каждые ${rule.interval_value} дн. в ${timeStr}`;
+      return rule.interval_value === 1 ? 'Ежедневно' : `Каждые ${rule.interval_value} дн.`;
     case 'weekly': {
       const days = rule.days_of_week ?? [];
       if (days.length === 1) {
         const d = days[0];
         const prefix = d === 2 || d === 4 || d === 5 ? 'Каждую' : d === 6 ? 'Каждое' : 'Каждый';
-        return `${prefix} ${WEEKDAY_NAMES_ACC[d] ?? 'день'} в ${timeStr}`;
+        return `${prefix} ${WEEKDAY_NAMES_ACC[d] ?? 'день'}`;
       }
       const list = days.map((d) => WEEKDAY_SHORT[d] ?? String(d)).join(', ');
-      return `По ${list} в ${timeStr}`;
+      return `По ${list}`;
     }
     case 'monthly':
-      return `${rule.day_of_month ?? 1}-го числа каждого месяца в ${timeStr}`;
+      return `${rule.day_of_month ?? 1}-го числа каждого месяца`;
     default:
-      return `По расписанию в ${timeStr}`;
+      return 'По расписанию';
   }
 }
 
@@ -286,7 +283,7 @@ export const RecurringTasksPage: React.FC<RecurringTasksPageProps> = ({
                           <span>{formatScheduleText(rule)}</span>
                         </div>
                         <div className="mt-0.5 text-neutral-400">
-                          Дедлайн: +{rule.deadline_offset_hours} ч.
+                          Дедлайн: +{rule.deadline_offset_days} дн.
                         </div>
                       </td>
                       <td className="px-6 py-4 text-xs">

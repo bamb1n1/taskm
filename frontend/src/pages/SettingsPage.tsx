@@ -23,7 +23,7 @@ type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'general';
 
 export const SettingsPage: React.FC = () => {
   const { isAdmin, hasPermission } = useAuth();
-  const { appTitle, dutyModuleEnabled, updateAppTitle, updateDutyModuleEnabled } = useBranding();
+  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, updateAppTitle, updateModules } = useBranding();
   const canManageColumns = hasPermission('kanban:manage_columns');
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'columns');
@@ -77,17 +77,17 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleToggleDutyModule = async () => {
+  const handleToggleModule = async (
+    key: 'duty_module_enabled' | 'kb_module_enabled' | 'contacts_module_enabled',
+    currentValue: boolean,
+    label: string
+  ) => {
     setModuleError(null);
     setModuleNotice(null);
     setModuleBusy(true);
     try {
-      const next = await updateDutyModuleEnabled(!dutyModuleEnabled);
-      setModuleNotice(
-        next
-          ? 'Модуль «Дежурства» включён.'
-          : 'Модуль «Дежурства» отключён (скрыт в интерфейсе и заблокирован в API).'
-      );
+      await updateModules({ [key]: !currentValue });
+      setModuleNotice(!currentValue ? `Модуль «${label}» включён.` : `Модуль «${label}» отключён.`);
     } catch (err) {
       setModuleError(extractApiErrorMessage(err, 'Не удалось обновить состояние модуля.'));
     } finally {
@@ -264,45 +264,67 @@ export const SettingsPage: React.FC = () => {
               <span>{moduleNotice}</span>
             </div>
           )}
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200/80 bg-neutral-50/70 px-4 py-3.5 dark:border-neutral-800 dark:bg-surface-darkSubtle/60">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
-                <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Модуль дежурств</span>
+          {[
+            {
+              key: 'duty_module_enabled' as const,
+              label: 'Модуль дежурств',
+              desc: 'Раздел «Дежурства», передача смен, слой в календаре и назначение задач на текущего дежурного.',
+              enabled: dutyModuleEnabled,
+            },
+            {
+              key: 'kb_module_enabled' as const,
+              label: 'База знаний',
+              desc: 'Иерархическая Wiki с историей правок и гибким ограничением редактирования страниц.',
+              enabled: kbModuleEnabled,
+            },
+            {
+              key: 'contacts_module_enabled' as const,
+              label: 'Контакты',
+              desc: 'Общий телефонный справочник сотрудников и контрагентов с поиском.',
+              enabled: contactsModuleEnabled,
+            },
+          ].map((mod) => (
+            <div
+              key={mod.key}
+              className="flex items-center justify-between gap-4 rounded-xl border border-neutral-200/80 bg-neutral-50/70 px-4 py-3.5 dark:border-neutral-800 dark:bg-surface-darkSubtle/60"
+            >
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-neutral-900 dark:text-white">
+                  <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>{mod.label}</span>
+                  <span
+                    className={[
+                      'rounded-md px-2 py-0.5 text-[11px] font-semibold',
+                      mod.enabled
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
+                    ].join(' ')}
+                  >
+                    {mod.enabled ? 'Вкл' : 'Выкл'}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{mod.desc}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={mod.enabled}
+                disabled={moduleBusy}
+                onClick={() => handleToggleModule(mod.key, mod.enabled, mod.label)}
+                className={[
+                  'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50',
+                  mod.enabled ? 'bg-accent dark:bg-accent-dark' : 'bg-neutral-300 dark:bg-neutral-700',
+                ].join(' ')}
+              >
                 <span
                   className={[
-                    'rounded-md px-2 py-0.5 text-[11px] font-semibold',
-                    dutyModuleEnabled
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                      : 'bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
+                    'inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform',
+                    mod.enabled ? 'translate-x-6' : 'translate-x-1',
                   ].join(' ')}
-                >
-                  {dutyModuleEnabled ? 'Вкл' : 'Выкл'}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Раздел «Дежурства», передача смен, слой в календаре и назначение задач на текущего дежурного.
-              </p>
+                />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={dutyModuleEnabled}
-              disabled={moduleBusy}
-              onClick={handleToggleDutyModule}
-              className={[
-                'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50',
-                dutyModuleEnabled ? 'bg-accent dark:bg-accent-dark' : 'bg-neutral-300 dark:bg-neutral-700',
-              ].join(' ')}
-            >
-              <span
-                className={[
-                  'inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform',
-                  dutyModuleEnabled ? 'translate-x-6' : 'translate-x-1',
-                ].join(' ')}
-              />
-            </button>
-          </div>
+          ))}
         </div>
         </div>
       )}

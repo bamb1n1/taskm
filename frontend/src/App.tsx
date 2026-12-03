@@ -7,7 +7,9 @@ import { useBranding } from './context/BrandingContext';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { BoardPage } from './pages/BoardPage';
 import { CalendarPage } from './pages/CalendarPage';
+import { ContactsPage } from './pages/ContactsPage';
 import { DutyPage } from './pages/DutyPage';
+import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { EmployeeDetailTasksPage } from './pages/EmployeeDetailTasksPage';
 import { EmployeeTasksPage } from './pages/EmployeeTasksPage';
 import { LoginPage } from './pages/LoginPage';
@@ -56,6 +58,18 @@ const RequireRecurringAccess: React.FC<{ children: React.ReactElement }> = ({ ch
   if (!canAccessRecurring) {
     return <Navigate to="/my-tasks" replace />;
   }
+  return children;
+};
+
+const RequireKbEnabled: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { kbModuleEnabled } = useBranding();
+  if (!kbModuleEnabled) return <Navigate to="/my-tasks" replace />;
+  return children;
+};
+
+const RequireContactsEnabled: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { contactsModuleEnabled } = useBranding();
+  if (!contactsModuleEnabled) return <Navigate to="/my-tasks" replace />;
   return children;
 };
 
@@ -166,6 +180,30 @@ export const App: React.FC = () => {
               <RequireDutyAccess>
                 <DutyPage />
               </RequireDutyAccess>
+            }
+          />
+          <Route
+            path="knowledge"
+            element={
+              <RequireKbEnabled>
+                <KnowledgeBasePage />
+              </RequireKbEnabled>
+            }
+          />
+          <Route
+            path="knowledge/:pageId"
+            element={
+              <RequireKbEnabled>
+                <KnowledgeBasePage />
+              </RequireKbEnabled>
+            }
+          />
+          <Route
+            path="contacts"
+            element={
+              <RequireContactsEnabled>
+                <ContactsPage />
+              </RequireContactsEnabled>
             }
           />
           <Route path="analytics" element={<AnalyticsPage />} />

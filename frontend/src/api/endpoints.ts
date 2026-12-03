@@ -13,6 +13,9 @@ import type {
   ColumnCreateRequest,
   ColumnUpdateRequest,
   Comment,
+  Contact,
+  ContactCreateRequest,
+  ContactUpdateRequest,
   CurrentUser,
   DutyCalendarEntry,
   DutyHandoverDetail,
@@ -24,6 +27,11 @@ import type {
   DutyTemplateUpdateRequest,
   EmployeeAnalyticsResponse,
   KanbanBoard,
+  KbEditPolicy,
+  KbPageDetail,
+  KbRevision,
+  KbSearchResult,
+  KbTreeItem,
   LoginRequest,
   MoveTaskRequest,
   PermissionCode,
@@ -343,24 +351,28 @@ export const analyticsApi = {
   },
 };
 
+export interface AppModulesFlags {
+  duty_module_enabled: boolean;
+  kb_module_enabled: boolean;
+  contacts_module_enabled: boolean;
+}
+
 export const settingsApi = {
-  async getBranding(): Promise<{ app_title: string; duty_module_enabled: boolean }> {
-    const { data } = await apiClient.get<{ app_title: string; duty_module_enabled: boolean }>(
+  async getBranding(): Promise<{ app_title: string } & AppModulesFlags> {
+    const { data } = await apiClient.get<{ app_title: string } & AppModulesFlags>(
       '/settings/branding'
     );
     return data;
   },
-  async updateBranding(appTitle: string): Promise<{ app_title: string; duty_module_enabled: boolean }> {
-    const { data } = await apiClient.put<{ app_title: string; duty_module_enabled: boolean }>(
+  async updateBranding(appTitle: string): Promise<{ app_title: string } & AppModulesFlags> {
+    const { data } = await apiClient.put<{ app_title: string } & AppModulesFlags>(
       '/settings/branding',
       { app_title: appTitle }
     );
     return data;
   },
-  async updateModules(dutyModuleEnabled: boolean): Promise<{ duty_module_enabled: boolean }> {
-    const { data } = await apiClient.put<{ duty_module_enabled: boolean }>('/settings/modules', {
-      duty_module_enabled: dutyModuleEnabled,
-    });
+  async updateModules(payload: Partial<AppModulesFlags>): Promise<AppModulesFlags> {
+    const { data } = await apiClient.put<AppModulesFlags>('/settings/modules', payload);
     return data;
   },
 };
@@ -476,5 +488,78 @@ export const recurringApi = {
   async runNow(ruleId: number): Promise<TaskDetail> {
     const { data } = await apiClient.post<TaskDetail>(`/recurring/${ruleId}/run-now`);
     return data;
+  },
+};
+
+// =============================================================================
+// 9. База знаний (Wiki) и Контакты
+// =============================================================================
+export const kbApi = {
+  async getTree(): Promise<KbTreeItem[]> {
+    const { data } = await apiClient.get<KbTreeItem[]>('/kb/tree');
+    return data;
+  },
+  async search(q: string): Promise<KbSearchResult[]> {
+    const { data } = await apiClient.get<KbSearchResult[]>('/kb/search', { params: { q } });
+    return data;
+  },
+  async getPage(pageId: number): Promise<KbPageDetail> {
+    const { data } = await apiClient.get<KbPageDetail>(`/kb/pages/${pageId}`);
+    return data;
+  },
+  async createPage(payload: {
+    title: string;
+    color_hex?: string | null;
+    content: string;
+    parent_id?: number | null;
+  }): Promise<KbPageDetail> {
+    const { data } = await apiClient.post<KbPageDetail>('/kb/pages', payload);
+    return data;
+  },
+  async updatePage(
+    pageId: number,
+    payload: {
+      title?: string;
+      color_hex?: string | null;
+      content?: string;
+      parent_id?: number | null;
+    }
+  ): Promise<KbPageDetail> {
+    const { data } = await apiClient.patch<KbPageDetail>(`/kb/pages/${pageId}`, payload);
+    return data;
+  },
+  async updateAccess(
+    pageId: number,
+    payload: { edit_policy: KbEditPolicy; allowed_editor_ids: number[] }
+  ): Promise<KbPageDetail> {
+    const { data } = await apiClient.put<KbPageDetail>(`/kb/pages/${pageId}/access`, payload);
+    return data;
+  },
+  async deletePage(pageId: number): Promise<void> {
+    await apiClient.delete(`/kb/pages/${pageId}`);
+  },
+  async getHistory(pageId: number): Promise<KbRevision[]> {
+    const { data } = await apiClient.get<KbRevision[]>(`/kb/pages/${pageId}/history`);
+    return data;
+  },
+};
+
+export const contactsApi = {
+  async list(q?: string): Promise<Contact[]> {
+    const { data } = await apiClient.get<Contact[]>('/contacts', {
+      params: q ? { q } : undefined,
+    });
+    return data;
+  },
+  async create(payload: ContactCreateRequest): Promise<Contact> {
+    const { data } = await apiClient.post<Contact>('/contacts', payload);
+    return data;
+  },
+  async update(contactId: number, payload: ContactUpdateRequest): Promise<Contact> {
+    const { data } = await apiClient.patch<Contact>(`/contacts/${contactId}`, payload);
+    return data;
+  },
+  async delete(contactId: number): Promise<void> {
+    await apiClient.delete(`/contacts/${contactId}`);
   },
 };

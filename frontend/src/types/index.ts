@@ -552,8 +552,7 @@ export interface RecurringTaskRule {
   interval_value: number;
   days_of_week: number[] | null;
   day_of_month: number | null;
-  run_time: string;
-  deadline_offset_hours: number;
+  deadline_offset_days: number;
   is_active: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -576,9 +575,74 @@ export interface RecurringTaskRuleCreateRequest {
   interval_value?: number;
   days_of_week?: number[] | null;
   day_of_month?: number | null;
-  run_time: string;
-  deadline_offset_hours: number;
+  deadline_offset_days: number;
   is_active?: boolean;
 }
 
 export type RecurringTaskRuleUpdateRequest = Partial<RecurringTaskRuleCreateRequest>;
+
+// =============================================================================
+// База знаний (Wiki) и Контакты
+// =============================================================================
+export type KbEditPolicy = 'all' | 'privileged' | 'specific';
+
+export interface KbTreeItem {
+  id: number;
+  parent_id: number | null;
+  title: string;
+  color_hex: string | null;
+  position: number;
+  edit_policy: KbEditPolicy;
+  children_count: number;
+}
+
+export interface KbSearchResult {
+  id: number;
+  parent_id: number | null;
+  title: string;
+  snippet: string;
+  updated_at: string;
+}
+
+export interface KbRevision {
+  id: number;
+  edited_by: UserShort;
+  edited_at: string;
+}
+
+export interface KbPageDetail {
+  id: number;
+  parent_id: number | null;
+  title: string;
+  color_hex: string | null;
+  content: string;
+  position: number;
+  edit_policy: KbEditPolicy;
+  allowed_editors: UserShort[];
+  can_edit: boolean;
+  can_delete: boolean;
+  children_count: number;
+  created_by: UserShort;
+  updated_by: UserShort;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Contact {
+  id: number;
+  full_name: string;
+  phones: string[];
+  organization: string | null;
+  department: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactCreateRequest {
+  full_name: string;
+  phones: string[];
+  organization?: string | null;
+  department?: string | null;
+}
+
+export type ContactUpdateRequest = Partial<ContactCreateRequest>;

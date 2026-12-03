@@ -1,27 +1,16 @@
-"""Pydantic v2 DTO-схемы для автоматических повторяющихся задач (Recurring Tasks)."""
+"""Pydantic v2 DTO-схемы для автоматических повторяющихся задач (только дни, без времени запуска)."""
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.models import TaskPriority
 from app.schemas.auth import UserShortOut
 from app.schemas.task import KanbanColumnOut, TaskTypeOut
 
 RecurringScheduleTypeLiteral = Literal["daily", "weekly", "monthly", "interval_days"]
-
-
-def _validate_run_time(v: str) -> str:
-    cleaned = v.strip()
-    parts = cleaned.split(":")
-    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
-        raise ValueError("Время запуска должно быть в формате HH:MM (например, 09:00).")
-    hh, mm = int(parts[0]), int(parts[1])
-    if not (0 <= hh <= 23 and 0 <= mm <= 59):
-        raise ValueError("Некорректное время запуска (часы 00–23, минуты 00–59).")
-    return f"{hh:02d}:{mm:02d}"
 
 
 class RecurringRuleCreateIn(BaseModel):
@@ -38,14 +27,8 @@ class RecurringRuleCreateIn(BaseModel):
     interval_value: int = Field(default=1, ge=1, le=365)
     days_of_week: Optional[list[int]] = None
     day_of_month: Optional[int] = Field(default=None, ge=1, le=31)
-    run_time: str = Field(default="09:00", min_length=4, max_length=5)
-    deadline_offset_hours: int = Field(default=24, ge=1, le=8760)
+    deadline_offset_days: int = Field(default=1, ge=1, le=365)
     is_active: bool = True
-
-    @field_validator("run_time")
-    @classmethod
-    def check_run_time(cls, v: str) -> str:
-        return _validate_run_time(v)
 
     @model_validator(mode="after")
     def validate_schedule(self) -> "RecurringRuleCreateIn":
@@ -74,16 +57,8 @@ class RecurringRuleUpdateIn(BaseModel):
     interval_value: Optional[int] = Field(default=None, ge=1, le=365)
     days_of_week: Optional[list[int]] = None
     day_of_month: Optional[int] = Field(default=None, ge=1, le=31)
-    run_time: Optional[str] = Field(default=None, min_length=4, max_length=5)
-    deadline_offset_hours: Optional[int] = Field(default=None, ge=1, le=8760)
+    deadline_offset_days: Optional[int] = Field(default=None, ge=1, le=365)
     is_active: Optional[bool] = None
-
-    @field_validator("run_time")
-    @classmethod
-    def check_run_time(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return None
-        return _validate_run_time(v)
 
 
 class RecurringRuleOut(BaseModel):
@@ -102,8 +77,7 @@ class RecurringRuleOut(BaseModel):
     interval_value: int
     days_of_week: Optional[list[int]] = None
     day_of_month: Optional[int] = None
-    run_time: str
-    deadline_offset_hours: int
+    deadline_offset_days: int
     is_active: bool
     next_run_at: Optional[datetime] = None
     last_run_at: Optional[datetime] = None

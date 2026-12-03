@@ -1,4 +1,4 @@
-"""Сервис автоматических повторяющихся задач (Recurring Tasks)."""
+"""Сервис автоматических повторяющихся задач (только дни, без времени запуска)."""
 from __future__ import annotations
 
 import calendar
@@ -33,70 +33,54 @@ from app.services.app_settings_service import is_duty_module_enabled
 logger = logging.getLogger("app.recurring")
 
 
-def _parse_hhmm(run_time: str) -> time:
-    hh, mm = run_time.strip().split(":")
-    return time(hour=int(hh), minute=int(mm))
-
-
 def calculate_next_run_at(
     *,
     schedule_type: RecurringScheduleType | str,
-    run_time: str,
     interval_value: int = 1,
     days_of_week: Optional[list[int]] = None,
     day_of_month: Optional[int] = None,
     after_dt: Optional[datetime] = None,
     from_last_run: bool = False,
 ) -> datetime:
-    """Рассчитывает следующую дату/время запуска (UTC naive), строго большую after_dt."""
-    base = (after_dt or utc_now_naive()).replace(second=0, microsecond=0)
-    t = _parse_hhmm(run_time)
+    """Рассчитывает следующую календарную дату запуска (00:00:00 UTC)."""
+    base_date = (after_dt or utc_now_naive()).date()
     stype = schedule_type.value if hasattr(schedule_type, "value") else str(schedule_type)
 
     if stype == RecurringScheduleType.DAILY.value:
-        cand = datetime.combine(base.date(), t)
-        if cand <= base:
-            cand += timedelta(days=1)
-        return cand
+        next_d = base_date + timedelta(days=1)
+        return datetime.combine(next_d, time.min)
 
     if stype == RecurringScheduleType.INTERVAL_DAYS.value:
         step = max(1, int(interval_value or 1))
-        if from_last_run:
-            return datetime.combine(base.date() + timedelta(days=step), t)
-        cand = datetime.combine(base.date(), t)
-        if cand <= base:
-            cand += timedelta(days=step)
-        return cand
+        next_d = base_date + timedelta(days=step)
+        return datetime.combine(next_d, time.min)
 
     if stype == RecurringScheduleType.WEEKLY.value:
         valid_days = sorted({int(d) for d in (days_of_week or []) if 0 <= int(d) <= 6})
         if not valid_days:
             valid_days = [0]
-        for offset in range(0, 8):
-            d = base.date() + timedelta(days=offset)
+        for offset in range(1, 8):
+            d = base_date + timedelta(days=offset)
             if d.weekday() in valid_days:
-                cand = datetime.combine(d, t)
-                if cand > base:
-                    return cand
-        return datetime.combine(base.date() + timedelta(days=7), t)
+                return datetime.combine(d, time.min)
+        return datetime.combine(base_date + timedelta(days=7), time.min)
 
     if stype == RecurringScheduleType.MONTHLY.value:
         target_day = max(1, min(31, int(day_of_month or 1)))
-        year, month = base.year, base.month
+        year, month = base_date.year, base_date.month
         for _ in range(0, 14):
             last_dom = calendar.monthrange(year, month)[1]
             day = min(target_day, last_dom)
-            cand = datetime(year, month, day, t.hour, t.minute)
-            if cand > base:
+            cand = datetime(year, month, day, 0, 0)
+            if cand.date() > base_date:
                 return cand
             month += 1
             if month > 12:
                 month = 1
                 year += 1
-        return datetime.combine(base.date() + timedelta(days=30), t)
+        return datetime.combine(base_date + timedelta(days=30), time.min)
 
-    cand = datetime.combine(base.date(), t)
-    return cand if cand > base else cand + timedelta(days=1)
+    return datetime.combine(base_date + timedelta(days=1), time.min)
 
 
 def _rule_options():
@@ -125,8 +109,7 @@ def _map_rule_out(rule: RecurringTaskRule) -> RecurringRuleOut:
         interval_value=rule.interval_value,
         days_of_week=[int(d) for d in rule.days_of_week] if rule.days_of_week is not None else None,
         day_of_month=rule.day_of_month,
-        run_time=rule.run_time,
-        deadline_offset_hours=rule.deadline_offset_hours,
+        deadline_offset_days=rule.deadline_offset_days,
         is_active=rule.is_active,
         next_run_at=rule.next_run_at,
         last_run_at=rule.last_run_at,
@@ -159,11 +142,7 @@ async def get_rule_out(db: AsyncSession, rule_id: int) -> RecurringRuleOut:
     return _map_rule_out(rule)
 
 
-async def create_rule(
-    db: AsyncSession,
-    payload: RecurringRuleCreateIn,
-    actor: User,
-) -> RecurringRuleOut:
+async def create_rule(db: AsyncSession, payload: RecurringRuleCreateIn, actor: User) -> RecurringRuleOut:
     clean_title = payload.title.strip()
     if not clean_title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Название правила не может быть пустым.")
@@ -174,28 +153,23 @@ async def create_rule(
     task_type = await db.get(TaskType, payload.task_type_id)
     if task_type is None or not task_type.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Тип задачи не найден или неактивен.")
-
     if payload.assignee_id is not None:
         assignee = await db.get(User, payload.assignee_id)
         if assignee is None or not assignee.is_active:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Исполнитель не найден или деактивирован.")
-
     if payload.column_id is not None:
-        col = await db.get(TaskStatus, payload.column_id)
-        if col is None:
+        if await db.get(TaskStatus, payload.column_id) is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Указанная колонка не найдена.")
 
     clean_checklist = [item.strip()[:255] for item in payload.checklist_template if item.strip()]
     clean_tags = list(dict.fromkeys(int(t) for t in payload.tags))
-    now = utc_now_naive()
     next_run = (
         calculate_next_run_at(
             schedule_type=payload.schedule_type,
-            run_time=payload.run_time,
             interval_value=payload.interval_value,
             days_of_week=payload.days_of_week,
             day_of_month=payload.day_of_month,
-            after_dt=now,
+            after_dt=utc_now_naive(),
         )
         if payload.is_active
         else None
@@ -215,8 +189,7 @@ async def create_rule(
         interval_value=payload.interval_value,
         days_of_week=payload.days_of_week,
         day_of_month=payload.day_of_month,
-        run_time=payload.run_time,
-        deadline_offset_hours=payload.deadline_offset_hours,
+        deadline_offset_days=payload.deadline_offset_days,
         is_active=payload.is_active,
         next_run_at=next_run,
         created_by_id=actor.id,
@@ -226,15 +199,9 @@ async def create_rule(
     return await get_rule_out(db, rule.id)
 
 
-async def update_rule(
-    db: AsyncSession,
-    rule_id: int,
-    payload: RecurringRuleUpdateIn,
-) -> RecurringRuleOut:
+async def update_rule(db: AsyncSession, rule_id: int, payload: RecurringRuleUpdateIn) -> RecurringRuleOut:
     rule = (
-        await db.execute(
-            select(RecurringTaskRule).where(RecurringTaskRule.id == rule_id).with_for_update()
-        )
+        await db.execute(select(RecurringTaskRule).where(RecurringTaskRule.id == rule_id).with_for_update())
     ).scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Правило повторения не найдено.")
@@ -266,10 +233,8 @@ async def update_rule(
     if "assign_to_current_duty" in fields_set and payload.assign_to_current_duty is not None:
         rule.assign_to_current_duty = payload.assign_to_current_duty
     if "column_id" in fields_set:
-        if payload.column_id is not None:
-            col = await db.get(TaskStatus, payload.column_id)
-            if col is None:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Колонка не найдена.")
+        if payload.column_id is not None and await db.get(TaskStatus, payload.column_id) is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Колонка не найдена.")
         rule.column_id = payload.column_id
     if "tags" in fields_set and payload.tags is not None:
         rule.tags = list(dict.fromkeys(int(t) for t in payload.tags))
@@ -283,10 +248,8 @@ async def update_rule(
         rule.days_of_week = sorted({int(d) for d in (payload.days_of_week or []) if 0 <= int(d) <= 6}) or None
     if "day_of_month" in fields_set:
         rule.day_of_month = payload.day_of_month
-    if "run_time" in fields_set and payload.run_time is not None:
-        rule.run_time = payload.run_time
-    if "deadline_offset_hours" in fields_set and payload.deadline_offset_hours is not None:
-        rule.deadline_offset_hours = payload.deadline_offset_hours
+    if "deadline_offset_days" in fields_set and payload.deadline_offset_days is not None:
+        rule.deadline_offset_days = payload.deadline_offset_days
     if "is_active" in fields_set and payload.is_active is not None:
         rule.is_active = payload.is_active
 
@@ -297,14 +260,13 @@ async def update_rule(
         )
 
     schedule_changed = bool(
-        fields_set & {"schedule_type", "interval_value", "days_of_week", "day_of_month", "run_time", "is_active"}
+        fields_set & {"schedule_type", "interval_value", "days_of_week", "day_of_month", "is_active"}
     )
     if not rule.is_active:
         rule.next_run_at = None
     elif schedule_changed or rule.next_run_at is None:
         rule.next_run_at = calculate_next_run_at(
             schedule_type=rule.schedule_type,
-            run_time=rule.run_time,
             interval_value=rule.interval_value,
             days_of_week=rule.days_of_week,
             day_of_month=rule.day_of_month,
@@ -324,19 +286,16 @@ async def delete_rule(db: AsyncSession, rule_id: int) -> None:
 
 
 async def _create_task_from_rule(db: AsyncSession, rule: RecurringTaskRule, now: datetime) -> Task:
-    """Создает реальную задачу в БД из правила повторения с учетом модуля дежурств."""
     resolved_assignee_id: Optional[int] = None
     is_duty_task = False
 
-    if rule.assign_to_current_duty:
-        duty_enabled = await is_duty_module_enabled(db)
-        if duty_enabled:
-            current_duty_id = await duty_service.get_current_duty_user_id(db)
-            if current_duty_id is not None:
-                duty_user = await db.get(User, current_duty_id)
-                if duty_user is not None and duty_user.is_active:
-                    resolved_assignee_id = duty_user.id
-                    is_duty_task = True
+    if rule.assign_to_current_duty and await is_duty_module_enabled(db):
+        current_duty_id = await duty_service.get_current_duty_user_id(db)
+        if current_duty_id is not None:
+            duty_user = await db.get(User, current_duty_id)
+            if duty_user is not None and duty_user.is_active:
+                resolved_assignee_id = duty_user.id
+                is_duty_task = True
 
     if resolved_assignee_id is None and rule.assignee_id is not None:
         fallback = await db.get(User, rule.assignee_id)
@@ -358,15 +317,12 @@ async def _create_task_from_rule(db: AsyncSession, rule: RecurringTaskRule, now:
         raise RuntimeError("Не найден целевой статус (колонка) для создания повторяющейся задачи.")
 
     tag_ids = [int(t) for t in (rule.tags or [])]
-    tags: list[Tag] = []
-    if tag_ids:
-        tags = list((await db.execute(select(Tag).where(Tag.id.in_(tag_ids)))).scalars().all())
-
+    tags = list((await db.execute(select(Tag).where(Tag.id.in_(tag_ids)))).scalars().all()) if tag_ids else []
     max_order = (
         await db.execute(select(func.max(Task.board_order)).where(Task.status_id == target_status.id))
     ).scalar_one()
 
-    deadline_dt = now + timedelta(hours=max(1, int(rule.deadline_offset_hours or 24)))
+    deadline_date = (now + timedelta(days=max(1, int(rule.deadline_offset_days or 1)))).date()
     task = Task(
         title=rule.title,
         description=rule.description,
@@ -377,7 +333,7 @@ async def _create_task_from_rule(db: AsyncSession, rule: RecurringTaskRule, now:
         priority=rule.priority,
         task_type_id=rule.task_type_id,
         status_id=target_status.id,
-        deadline=deadline_dt.date(),
+        deadline=deadline_date,
         board_order=(max_order or 0) + 10,
         closed_at=now if target_status.is_closed else None,
         closed_by_id=rule.created_by_id if target_status.is_closed else None,
@@ -401,11 +357,8 @@ async def _create_task_from_rule(db: AsyncSession, rule: RecurringTaskRule, now:
 
 
 async def run_rule_now(db: AsyncSession, rule_id: int) -> TaskDetailOut:
-    """Ручной внеочередной запуск правила: создает задачу прямо сейчас."""
     rule = (
-        await db.execute(
-            select(RecurringTaskRule).where(RecurringTaskRule.id == rule_id).with_for_update()
-        )
+        await db.execute(select(RecurringTaskRule).where(RecurringTaskRule.id == rule_id).with_for_update())
     ).scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Правило повторения не найдено.")
@@ -416,7 +369,6 @@ async def run_rule_now(db: AsyncSession, rule_id: int) -> TaskDetailOut:
     if rule.is_active and rule.next_run_at is None:
         rule.next_run_at = calculate_next_run_at(
             schedule_type=rule.schedule_type,
-            run_time=rule.run_time,
             interval_value=rule.interval_value,
             days_of_week=rule.days_of_week,
             day_of_month=rule.day_of_month,
@@ -428,7 +380,6 @@ async def run_rule_now(db: AsyncSession, rule_id: int) -> TaskDetailOut:
 
 
 async def process_due_rules(db: AsyncSession) -> int:
-    """Обрабатывает все активные правила с наступившим сроком (next_run_at <= now)."""
     now = utc_now_naive()
     due_ids = list(
         (
@@ -446,9 +397,7 @@ async def process_due_rules(db: AsyncSession) -> int:
         try:
             rule = (
                 await db.execute(
-                    select(RecurringTaskRule)
-                    .where(RecurringTaskRule.id == rid)
-                    .with_for_update(skip_locked=True)
+                    select(RecurringTaskRule).where(RecurringTaskRule.id == rid).with_for_update(skip_locked=True)
                 )
             ).scalar_one_or_none()
             if rule is None or not rule.is_active or rule.next_run_at is None or rule.next_run_at > now:
@@ -458,7 +407,6 @@ async def process_due_rules(db: AsyncSession) -> int:
             rule.last_run_at = now
             rule.next_run_at = calculate_next_run_at(
                 schedule_type=rule.schedule_type,
-                run_time=rule.run_time,
                 interval_value=rule.interval_value,
                 days_of_week=rule.days_of_week,
                 day_of_month=rule.day_of_month,
