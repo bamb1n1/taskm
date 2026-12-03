@@ -53,6 +53,12 @@ log "  - DB:       ${MYSQL_IMAGE}"
 log "  - Backend:  ${BACKEND_IMAGE}"
 log "  - Frontend: ${FRONTEND_IMAGE}"
 
+# 1.5. Запуск преддеплойных автотестов (пропустить: SKIP_TESTS=1 ./prepare_offline.sh)
+if [[ "${SKIP_TESTS:-0}" != "1" ]] && [[ -x "${SCRIPT_DIR}/scripts/run_predeploy_tests.sh" ]]; then
+  log "Запуск преддеплойных автотестов перед упаковкой офлайн-пакета..."
+  "${SCRIPT_DIR}/scripts/run_predeploy_tests.sh" || fail "Преддеплойные автотесты не пройдены! Сборка пакета отменена."
+fi
+
 # 2. Скачивание базового образа MySQL 8 под целевую архитектуру
 log "Скачивание образа MySQL (${MYSQL_IMAGE})..."
 docker pull --platform "${TARGET_PLATFORM}" "${MYSQL_IMAGE}"

@@ -16,7 +16,9 @@ interface MarkdownEditorProps {
   value: string;
   onChange: (nextValue: string) => void;
   readOnly?: boolean;
+  label?: string;
   placeholder?: string;
+  emptyText?: string;
 }
 
 const ALLOWED_TAGS = new Set([
@@ -159,7 +161,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   value,
   onChange,
   readOnly = false,
+  label = 'Описание задачи',
   placeholder = 'Опишите задачу, требования и ожидаемый результат...',
+  emptyText = 'Описание пока не заполнено',
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const lastEmittedValueRef = useRef<string | null>(null);
@@ -237,7 +241,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     <div className="overflow-hidden rounded-2xl border border-neutral-200/80 bg-white dark:border-neutral-800 dark:bg-surface-dark">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/70 bg-neutral-50/70 px-3.5 py-2.5 dark:border-neutral-800 dark:bg-surface-darkSubtle/60">
         <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-          Описание задачи
+          {label}
           {readOnly && (
             <span className="inline-flex items-center gap-1 rounded-md bg-neutral-200/80 px-2 py-0.5 text-[11px] font-medium normal-case text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400">
               <Lock className="h-3 w-3" />
@@ -290,7 +294,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           />
         ) : (
           <p className="min-h-[100px] px-4 py-3.5 text-sm italic text-neutral-400 dark:text-neutral-500">
-            Описание пока не заполнено
+            {emptyText}
           </p>
         )
       ) : (

@@ -21,7 +21,10 @@ from app.core.security import (
 from app.db.models import (
     DutyHandover,
     DutyState,
+    KbPage,
+    KbPageRevision,
     Permission,
+    RecurringTaskRule,
     PermissionCode,
     Role,
     RoleCode,
@@ -336,8 +339,33 @@ async def delete_user_by_admin(
             )
         )
     ).scalar_one()
+    recurring_cnt = (
+        await db.execute(
+            select(func.count(RecurringTaskRule.id)).where(RecurringTaskRule.created_by_id == user_id)
+        )
+    ).scalar_one()
+    kb_cnt = (
+        await db.execute(
+            select(func.count(KbPage.id)).where(
+                (KbPage.created_by_id == user_id) | (KbPage.updated_by_id == user_id)
+            )
+        )
+    ).scalar_one()
+    kb_rev_cnt = (
+        await db.execute(
+            select(func.count(KbPageRevision.id)).where(KbPageRevision.edited_by_id == user_id)
+        )
+    ).scalar_one()
 
-    if tasks_cnt > 0 or comments_cnt > 0 or attachments_cnt > 0 or duty_cnt > 0:
+    if (
+        tasks_cnt > 0
+        or comments_cnt > 0
+        or attachments_cnt > 0
+        or duty_cnt > 0
+        or recurring_cnt > 0
+        or kb_cnt > 0
+        or kb_rev_cnt > 0
+    ):
         user.is_active = False
         user.password_changed_at = utc_now_naive()
         await db.commit()
@@ -346,7 +374,7 @@ async def delete_user_by_admin(
             action="deactivated",
             message=(
                 "Учетная запись деактивирована (физическое удаление невозможно, "
-                "так как за пользователем закреплены задачи, комментарии, вложения или история дежурств)."
+                "так как за пользователем закреплены задачи, комментарии, вложения, дежурства, правила или база знаний)."
             ),
         )
 

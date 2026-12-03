@@ -12,6 +12,7 @@ from app.core.rbac import require_admin
 from app.db.models import AppSetting, User
 from app.db.session import get_db
 from app.services.app_settings_service import get_all_module_flags, set_module_flags
+from app.services.maintenance_service import reset_workspace_data
 
 router = APIRouter(prefix="/settings", tags=["Настройки"])
 
@@ -40,6 +41,15 @@ class ModulesSettingsUpdateIn(BaseModel):
     duty_module_enabled: Optional[bool] = None
     kb_module_enabled: Optional[bool] = None
     contacts_module_enabled: Optional[bool] = None
+
+
+class ResetDatabaseIn(BaseModel):
+    confirm_text: str = Field(..., min_length=1, max_length=32)
+
+
+class ResetDatabaseOut(BaseModel):
+    message: str
+    deleted: dict[str, int]
 
 
 @router.get("/branding", response_model=BrandingOut, summary="Получить название приложения и активные модули")
@@ -90,3 +100,25 @@ async def update_modules_settings(
         contacts_module_enabled=payload.contacts_module_enabled,
     )
     return ModulesSettingsOut(**flags)
+
+
+@router.post(
+    "/reset-database",
+    response_model=ResetDatabaseOut,
+    summary="[Админ] Очистить рабочие данные БД (сохраняя пользователей и настройки)",
+)
+async def reset_database(
+    payload: ResetDatabaseIn,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ResetDatabaseOut:
+    if payload.confirm_text.strip().upper() != "ОЧИСТИТЬ":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Для подтверждения введите слово «ОЧИСТИТЬ».",
+        )
+    deleted = await reset_workspace_data(db)
+    return ResetDatabaseOut(
+        message="База данных успешно очищена. Учётные записи пользователей, права и настройки сохранены.",
+        deleted=deleted,
+    )

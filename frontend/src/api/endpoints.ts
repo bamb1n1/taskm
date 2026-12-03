@@ -375,6 +375,13 @@ export const settingsApi = {
     const { data } = await apiClient.put<AppModulesFlags>('/settings/modules', payload);
     return data;
   },
+  async resetDatabase(confirmText: string): Promise<{ message: string; deleted: Record<string, number> }> {
+    const { data } = await apiClient.post<{ message: string; deleted: Record<string, number> }>(
+      '/settings/reset-database',
+      { confirm_text: confirmText }
+    );
+    return data;
+  },
 };
 
 // =============================================================================

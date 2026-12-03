@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # Общие параметры приложения
     app_name: str = "Корпоративный таск-менеджер"
-    app_version: str = "1.0.0"
+    app_version: str = "2.0.0"
     debug: bool = False
     enable_docs: bool = False
     api_v1_prefix: str = "/api/v1"

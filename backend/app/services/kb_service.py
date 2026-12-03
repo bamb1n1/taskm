@@ -23,22 +23,32 @@ from app.schemas.kb import (
 )
 
 import re
+
 MAX_KB_DEPTH = 5
+KB_ALLOWED_COLORS = frozenset({
+    "#2563EB",
+    "#7C3AED",
+    "#059669",
+    "#D97706",
+    "#DC2626",
+    "#DB2777",
+    "#0891B2",
+})
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def _normalize_color(val: Optional[str]) -> Optional[str]:
     if val is None:
         return None
-    cleaned = val.strip()
+    cleaned = val.strip().upper()
     if not cleaned:
         return None
-    if not _HEX_RE.match(cleaned):
+    if not _HEX_RE.match(cleaned) or cleaned not in KB_ALLOWED_COLORS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Цвет должен быть в формате HEX (#RRGGBB).",
+            detail="Выберите цвет из 7 доступных вариантов палитры.",
         )
-    return cleaned.upper()
+    return cleaned
 
 
 def _is_privileged(user: User) -> bool:
@@ -91,6 +101,25 @@ async def _validate_parent_and_depth(
                 detail=f"Превышена максимальная глубина вложенности ({MAX_KB_DEPTH} уровней).",
             )
         curr_id = row.parent_id
+
+    if moving_page_id is not None:
+        all_edges = (await db.execute(select(KbPage.id, KbPage.parent_id))).all()
+        children_map: dict[int, list[int]] = {}
+        for row_id, row_pid in all_edges:
+            if row_pid is not None:
+                children_map.setdefault(row_pid, []).append(row_id)
+
+        def _subtree_height(node_id: int) -> int:
+            kids = children_map.get(node_id, [])
+            if not kids:
+                return 0
+            return 1 + max(_subtree_height(k) for k in kids)
+
+        if depth + _subtree_height(moving_page_id) > MAX_KB_DEPTH:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Перенос невозможен: с учётом вложенных подстраниц будет превышен лимит глубины ({MAX_KB_DEPTH} уровней).",
+            )
 
 
 async def list_tree(db: AsyncSession) -> list[KbTreeItemOut]:
@@ -148,14 +177,16 @@ async def search_pages(db: AsyncSession, q: str) -> list[KbSearchResultOut]:
 
 async def get_page_detail(db: AsyncSession, page_id: int, actor: User) -> KbPageDetailOut:
     actor_privileged = _is_privileged(actor)
+    actor_id = actor.id
     stmt = (
         select(KbPage)
         .where(KbPage.id == page_id)
         .options(
-            selectinload(KbPage.created_by),
-            selectinload(KbPage.updated_by),
-            selectinload(KbPage.allowed_editors),
+            selectinload(KbPage.created_by).selectinload(User.role),
+            selectinload(KbPage.updated_by).selectinload(User.role),
+            selectinload(KbPage.allowed_editors).selectinload(User.role),
         )
+        .execution_options(populate_existing=True)
     )
     page = (await db.execute(stmt)).scalar_one_or_none()
     if page is None:
@@ -170,7 +201,7 @@ async def get_page_detail(db: AsyncSession, page_id: int, actor: User) -> KbPage
         if actor_privileged or policy == KbEditPolicy.ALL.value
         else False
         if policy == KbEditPolicy.PRIVILEGED.value
-        else any(u.id == actor.id for u in (page.allowed_editors or []))
+        else any(u.id == actor_id for u in (page.allowed_editors or []))
     )
     can_delete = can_edit and children_count == 0
 

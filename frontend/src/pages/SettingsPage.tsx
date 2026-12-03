@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Columns3,
   Palette,
   Save,
   Shield,
   SlidersHorizontal,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
-import { kanbanApi } from '../api/endpoints';
+import { kanbanApi, settingsApi } from '../api/endpoints';
 import { RbacAdminTab } from '../components/admin/RbacAdminTab';
 import { TaskTypesAdminTab } from '../components/admin/TaskTypesAdminTab';
 import { UsersAdminTab } from '../components/admin/UsersAdminTab';
@@ -22,7 +25,7 @@ import type { Column } from '../types';
 type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'general';
 
 export const SettingsPage: React.FC = () => {
-  const { isAdmin, hasPermission } = useAuth();
+  const { isAdmin, hasPermission, refreshUser } = useAuth();
   const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, updateAppTitle, updateModules } = useBranding();
   const canManageColumns = hasPermission('kanban:manage_columns');
 
@@ -37,6 +40,11 @@ export const SettingsPage: React.FC = () => {
   const [moduleBusy, setModuleBusy] = useState(false);
   const [moduleError, setModuleError] = useState<string | null>(null);
   const [moduleNotice, setModuleNotice] = useState<string | null>(null);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setTitleInput(appTitle);
@@ -92,6 +100,30 @@ export const SettingsPage: React.FC = () => {
       setModuleError(extractApiErrorMessage(err, 'Не удалось обновить состояние модуля.'));
     } finally {
       setModuleBusy(false);
+    }
+  };
+
+  const handleResetDatabase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetNotice(null);
+    if (resetConfirmText.trim().toUpperCase() !== 'ОЧИСТИТЬ') {
+      setResetError('Введите слово ОЧИСТИТЬ для подтверждения.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await settingsApi.resetDatabase(resetConfirmText.trim());
+      await refreshUser();
+      setResetModalOpen(false);
+      setResetConfirmText('');
+      setResetNotice(
+        `${res.message} (удалено задач: ${res.deleted.tasks ?? 0}, страниц базы: ${res.deleted.kb_pages ?? 0}, контактов: ${res.deleted.contacts ?? 0}).`
+      );
+    } catch (err) {
+      setResetError(extractApiErrorMessage(err, 'Не удалось очистить базу данных.'));
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -326,6 +358,113 @@ export const SettingsPage: React.FC = () => {
             </div>
           ))}
         </div>
+
+        <div className="card-surface max-w-2xl space-y-4 border-red-200/80 p-6 dark:border-red-900/50">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-red-700 dark:text-red-400">
+              <AlertTriangle className="h-4 w-4" />
+              <span>Очистка базы данных</span>
+            </h2>
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+              Удаляет все задачи, вложения, комментарии, теги, правила повторения, историю дежурств, страницы базы знаний и контакты.
+              <strong className="text-neutral-800 dark:text-neutral-200">
+                {' '}Пользователи, роли, права доступа (RBAC), колонки и настройки сохраняются.
+              </strong>
+            </p>
+          </div>
+          {resetNotice && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{resetNotice}</span>
+            </div>
+          )}
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setResetConfirmText('');
+                setResetError(null);
+                setResetModalOpen(true);
+              }}
+              className="btn-danger px-5"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Очистить базу</span>
+            </button>
+          </div>
+        </div>
+        </div>
+      )}
+
+      {resetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-6 backdrop-blur-sm"
+          onClick={() => !resetBusy && setResetModalOpen(false)}
+        >
+          <form
+            onSubmit={handleResetDatabase}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-7 shadow-macos-lg dark:border-neutral-800 dark:bg-surface-dark"
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <h3 className="text-base font-semibold text-neutral-900 dark:text-white">
+                  Подтвердите очистку базы
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => setResetModalOpen(false)}
+                className="text-neutral-400 hover:text-neutral-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Все рабочие данные (задачи, база знаний, контакты, дежурства, правила) будут удалены безвозвратно. Учётные записи пользователей останутся нетронутыми.
+            </p>
+            {resetError && (
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{resetError}</span>
+              </div>
+            )}
+            <div className="mt-4">
+              <label className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                Введите слово <strong>ОЧИСТИТЬ</strong> для подтверждения:
+              </label>
+              <input
+                type="text"
+                required
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                disabled={resetBusy}
+                placeholder="ОЧИСТИТЬ"
+                className="input-base"
+              />
+            </div>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => setResetModalOpen(false)}
+                className="btn-secondary"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                disabled={resetBusy || resetConfirmText.trim().toUpperCase() !== 'ОЧИСТИТЬ'}
+                className="btn-danger min-w-[140px]"
+              >
+                {resetBusy ? 'Очистка...' : 'Очистить всё'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

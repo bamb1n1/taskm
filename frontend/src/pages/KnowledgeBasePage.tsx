@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -27,15 +27,14 @@ import { MarkdownEditor } from '../components/task/MarkdownEditor';
 import { useAuth } from '../context/AuthContext';
 import type { KbEditPolicy, KbPageDetail, KbRevision, KbSearchResult, KbTreeItem, UserShort } from '../types';
 
-const KB_COLOR_PRESETS = [
-  '#2563EB',
-  '#7C3AED',
-  '#059669',
-  '#D97706',
-  '#DC2626',
-  '#DB2777',
-  '#0891B2',
-  '#4F46E5',
+const KB_COLOR_PRESETS: Array<{ hex: string; label: string }> = [
+  { hex: '#2563EB', label: 'Синий' },
+  { hex: '#7C3AED', label: 'Фиолетовый' },
+  { hex: '#059669', label: 'Изумрудный' },
+  { hex: '#D97706', label: 'Янтарный' },
+  { hex: '#DC2626', label: 'Красный' },
+  { hex: '#DB2777', label: 'Розовый' },
+  { hex: '#0891B2', label: 'Бирюзовый' },
 ];
 
 function formatDateTime(iso: string | null | undefined): string {
@@ -88,20 +87,23 @@ export const KnowledgeBasePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const hasAutoSelectedRef = useRef(false);
+
   const loadTree = useCallback(async () => {
     setIsLoadingTree(true);
     try {
       const data = await kbApi.getTree();
       setTree(data);
-      if (data.length > 0 && !selectedId && !pageId) {
-        setSelectedId(data[0].id);
+      if (data.length > 0 && !hasAutoSelectedRef.current && !pageId) {
+        hasAutoSelectedRef.current = true;
+        setSelectedId((prev) => prev ?? data[0].id);
       }
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Не удалось загрузить дерево базы знаний.'));
     } finally {
       setIsLoadingTree(false);
     }
-  }, [pageId, selectedId]);
+  }, [pageId]);
 
   useEffect(() => {
     loadTree();
@@ -326,16 +328,30 @@ export const KnowledgeBasePage: React.FC = () => {
       const hasChildren = node.children_count > 0;
       const isExpanded = Boolean(expandedIds[node.id]);
       const isSelected = selectedId === node.id && !isCreating;
+      const rowStyle: React.CSSProperties = {
+        paddingLeft: `${depth * 14 + 8}px`,
+        ...(node.color_hex
+          ? {
+              backgroundColor: isSelected ? `${node.color_hex}2E` : `${node.color_hex}18`,
+              borderColor: isSelected ? `${node.color_hex}80` : `${node.color_hex}40`,
+              boxShadow: `inset 3px 0 0 0 ${node.color_hex}`,
+            }
+          : {}),
+      };
       return (
         <div key={node.id}>
           <div
-            style={{ paddingLeft: `${depth * 14 + 8}px` }}
+            style={rowStyle}
             onClick={() => selectPage(node.id)}
             className={[
-              'group flex cursor-pointer items-center justify-between gap-1 rounded-xl py-2 pr-2 text-sm transition-colors',
-              isSelected
-                ? 'bg-accent/10 font-semibold text-accent dark:bg-accent-dark/20 dark:text-accent-dark'
-                : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800/70',
+              'group mb-0.5 flex cursor-pointer items-center justify-between gap-1 rounded-xl border py-2 pr-2 text-sm transition-colors',
+              node.color_hex
+                ? isSelected
+                  ? 'font-semibold text-neutral-950 dark:text-white'
+                  : 'text-neutral-800 hover:brightness-95 dark:text-neutral-100 dark:hover:brightness-110'
+                : isSelected
+                  ? 'border-accent/25 bg-accent/10 font-semibold text-accent dark:border-accent-dark/30 dark:bg-accent-dark/20 dark:text-accent-dark'
+                  : 'border-transparent text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800/70',
             ].join(' ')}
           >
             <div className="flex min-w-0 items-center gap-1.5">
@@ -362,12 +378,7 @@ export const KnowledgeBasePage: React.FC = () => {
               ) : (
                 <FileText className="h-4 w-4 shrink-0 text-neutral-400" />
               )}
-              <span
-                className="truncate"
-                style={node.color_hex ? { color: node.color_hex } : undefined}
-              >
-                {node.title}
-              </span>
+              <span className="truncate">{node.title}</span>
               {node.edit_policy !== 'all' && (
                 <Lock className="h-3 w-3 shrink-0 text-amber-500" />
               )}
@@ -542,7 +553,7 @@ export const KnowledgeBasePage: React.FC = () => {
 
               <div>
                 <div className="mb-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-400">
-                  Цвет названия в списке слева (опционально)
+                  Цвет выделения раздела в меню слева (7 цветов, опционально)
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -558,34 +569,33 @@ export const KnowledgeBasePage: React.FC = () => {
                   >
                     Без цвета
                   </button>
-                  {KB_COLOR_PRESETS.map((hex) => (
+                  {KB_COLOR_PRESETS.map(({ hex, label }) => (
                     <button
                       key={hex}
                       type="button"
                       disabled={busy}
                       onClick={() => setEditColor(hex)}
-                      title={hex}
+                      title={label}
                       style={{ backgroundColor: hex }}
                       className={[
-                        'h-7 w-7 rounded-full transition-transform',
+                        'h-7 w-7 rounded-lg transition-transform',
                         editColor === hex
                           ? 'scale-110 ring-2 ring-neutral-900 ring-offset-2 dark:ring-white dark:ring-offset-neutral-900'
                           : 'hover:scale-105',
                       ].join(' ')}
                     />
                   ))}
-                  <input
-                    type="color"
-                    disabled={busy}
-                    value={editColor ?? '#2563EB'}
-                    onChange={(e) => setEditColor(e.target.value.toUpperCase())}
-                    title="Выбрать произвольный цвет"
-                    className="h-8 w-9 cursor-pointer rounded-lg border border-neutral-200 bg-transparent p-0.5 dark:border-neutral-700"
-                  />
                 </div>
               </div>
 
-              <MarkdownEditor value={editContent} onChange={setEditContent} readOnly={busy} />
+              <MarkdownEditor
+                value={editContent}
+                onChange={setEditContent}
+                readOnly={busy}
+                label="Содержимое страницы"
+                placeholder="Введите текст статьи, инструкции или регламента..."
+                emptyText="Содержимое страницы пока не заполнено"
+              />
             </div>
           </div>
         ) : isLoadingPage ? (

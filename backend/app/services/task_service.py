@@ -1230,6 +1230,7 @@ async def get_employees_analytics(
             in_progress_expr.label("in_progress_count"),
         )
         .join(TaskStatus, Task.status_id == TaskStatus.id)
+        .where(Task.assignee_id.is_not(None))
         .group_by(Task.assignee_id)
     )
     if date_from is not None:
