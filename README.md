@@ -96,7 +96,3 @@ task-m/
 ```
 
 ---
-
-## 📄 Лицензия
-
-Распространяется под лицензией MIT. Подробности в файле [LICENSE](https://www.google.com/search?q=LICENSE).
