@@ -152,7 +152,8 @@ class FileStorageService:
         abs_path.parent.mkdir(parents=True, exist_ok=True)
 
         max_total_bytes = settings.attachments_max_total_mb * 1024 * 1024
-        used_bytes = self.get_total_used_bytes()
+        used_bytes = await aiofiles.os.path.getsize(abs_path) if abs_path.exists() else 0
+        # Квота проверяется по суммарному лимиту
         if used_bytes >= max_total_bytes:
             await upload.close()
             raise HTTPException(

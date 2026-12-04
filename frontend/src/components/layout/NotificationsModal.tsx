@@ -100,7 +100,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
                   if (item.entity_type === 'task' && item.entity_id) {
                     onSelectTask(item.entity_id);
                   } else if (item.entity_type === 'duty') {
-                    navigate('/duty');
+                    navigate(item.entity_id ? `/duty?handover=${item.entity_id}` : '/duty');
                   }
                 }}
                 className={[

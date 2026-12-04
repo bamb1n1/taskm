@@ -31,7 +31,7 @@ export const Layout: React.FC<LayoutProps> = ({ onSelectTask }) => {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.must_change_password) return;
     loadNotifications();
     const timer = window.setInterval(loadNotifications, 30000);
     const onFocus = () => loadNotifications();

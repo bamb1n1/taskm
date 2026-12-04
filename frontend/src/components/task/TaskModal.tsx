@@ -138,6 +138,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setError(null);
     setDraftChecklist([]);
     setPendingFiles([]);
+    setReturnOpen(false);
+    setReturnReason('');
     (async () => {
       try {
         const [usersData, typesData, colsData, tagsData] = await Promise.all([

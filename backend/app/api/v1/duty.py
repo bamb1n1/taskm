@@ -26,6 +26,13 @@ from app.schemas.duty import (
 )
 from app.services import duty_service
 
+_DUTY_STATUS_NAMES = {
+    "submitted": "Ожидает принятия",
+    "accepted": "Передано, не разрешено",
+    "approved": "Разрешено",
+    "cancelled": "Отозвано",
+}
+
 router = APIRouter(prefix="/duty", tags=["Дежурства"], dependencies=[Depends(require_duty_module_enabled)])
 
 
@@ -127,7 +134,7 @@ async def export_handovers_csv(
             h.from_user.full_name if h.from_user else "",
             h.to_user.full_name if h.to_user else "",
             h.approved_by.full_name if h.approved_by else "",
-            h.status.value,
+            _DUTY_STATUS_NAMES.get(str(h.status), str(h.status)),
             h.receiver_notes or h.emergency_reason or "",
         ]
         for h in res.items

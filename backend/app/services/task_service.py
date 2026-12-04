@@ -1383,7 +1383,7 @@ async def return_task_from_review(
         )
     task = (
         await db.execute(
-            select(Task).where(Task.id == task_id).options(selectinload(Task.status))
+            select(Task).where(Task.id == task_id).options(selectinload(Task.status)).with_for_update()
         )
     ).scalar_one_or_none()
     if task is None:
@@ -1394,16 +1394,21 @@ async def return_task_from_review(
             detail="Вернуть с проверки можно только задачу в статусе «Исполнена, на подтверждении».",
         )
     in_progress = (
-        await db.execute(select(TaskStatus).where(TaskStatus.code == "in_progress"))
+        await db.execute(select(TaskStatus).where(TaskStatus.code == "in_progress").with_for_update())
     ).scalar_one_or_none()
     if in_progress is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Не найден системный статус «В работе» (in_progress).",
         )
-
+    if in_progress.wip_limit is not None:
+        cnt = (await db.execute(select(func.count(Task.id)).where(Task.status_id == in_progress.id))).scalar_one()
+        if cnt >= in_progress.wip_limit:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Превышен WIP-лимит колонки «{in_progress.name}» ({in_progress.wip_limit}).")
+    max_order = (await db.execute(select(func.max(Task.board_order)).where(Task.status_id == in_progress.id))).scalar_one()
     prev_assignee_id = task.assignee_id
     task.status_id = in_progress.id
+    task.board_order = (max_order or 0) + 10
     if task.is_duty_task and await is_duty_module_enabled(db):
         state = await db.get(DutyState, 1)
         if state and state.current_user_id:

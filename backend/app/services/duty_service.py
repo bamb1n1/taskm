@@ -100,8 +100,8 @@ async def _get_or_create_template(db: AsyncSession) -> DutyTemplate:
 def _map_handover_list_item(h: DutyHandover) -> DutyHandoverListItemOut:
     return DutyHandoverListItemOut(
         id=h.id,
-        handover_type=h.handover_type.value if hasattr(h.handover_type, "value") else h.handover_type,
-        status=h.status.value if hasattr(h.status, "value") else h.status,
+        handover_type=str(h.handover_type.value if hasattr(h.handover_type, "value") else h.handover_type),
+        status=str(h.status.value if hasattr(h.status, "value") else h.status),
         shift_started_at=h.shift_started_at,
         shift_ended_at=h.shift_ended_at,
         from_user=UserShortOut.model_validate(h.from_user) if h.from_user else None,

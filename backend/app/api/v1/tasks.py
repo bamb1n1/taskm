@@ -117,7 +117,8 @@ async def export_tasks_csv(
     items = res.items
     rows = [
         [
-            t.id, t.title, t.status.name, t.priority.value,
+            t.id, t.title, t.status.name,
+            {"low": "Низкий", "medium": "Средний", "high": "Высокий", "critical": "Критический"}.get(t.priority.value, t.priority.value),
             t.author.full_name if t.author else "",
             t.assignee.full_name if t.assignee else "",
             t.deadline.isoformat() if t.deadline else "",
