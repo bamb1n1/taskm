@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -124,9 +124,11 @@ async def get_maintenance_flags(_: User = Depends(require_admin)) -> Maintenance
 )
 async def reset_database(
     payload: ResetDatabaseIn,
+    request: Request,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ResetDatabaseOut:
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else None)
     if not settings.allow_db_reset:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -138,13 +140,13 @@ async def reset_database(
             detail="Для подтверждения введите слово «ОЧИСТИТЬ».",
         )
     if not verify_password(payload.current_password, admin.password_hash):
-        await log_audit(db, action="db.reset_failed_password", actor=admin, commit=True)
+        await log_audit(db, action="db.reset_failed_password", actor=admin, ip_address=ip, commit=True)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Неверный текущий пароль администратора.",
         )
     deleted = await reset_workspace_data(db)
-    await log_audit(db, action="db.reset", actor=admin, details=deleted, commit=True)
+    await log_audit(db, action="db.reset", actor=admin, ip_address=ip, details=deleted, commit=True)
     return ResetDatabaseOut(
         message="База данных успешно очищена. Учётные записи пользователей, права и настройки сохранены.",
         deleted=deleted,

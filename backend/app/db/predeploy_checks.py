@@ -28,7 +28,11 @@ from app.db.seed import run_seed
 from app.schemas.auth import AdminCreateUserIn
 from app.schemas.contact import ContactCreateIn
 from app.schemas.kb import KbPageAccessUpdateIn, KbPageCreateIn, KbPageUpdateIn
-from app.services import auth_user_service, contact_service, kb_service, recurring_service
+from app.api.v1 import analytics as analytics_api, audit as audit_api, duty as duty_api, search as search_api, tasks as tasks_api
+from app.db.models import Task, TaskStatus
+from app.schemas.duty import DutyChecklistAnswerIn, DutyEmergencySwitchIn, DutyFieldAnswerIn, DutyHandoverAcceptIn, DutyHandoverSubmitIn
+from app.services import auth_user_service, contact_service, duty_service, kb_service, recurring_service, task_service
+from app.services.file_storage import file_storage
 from app.services.app_settings_service import get_all_module_flags, set_module_flags
 from app.services.maintenance_service import reset_workspace_data
 
@@ -196,6 +200,81 @@ async def run_db_integration_tests(test_db_url: str) -> None:
             created_task = await recurring_service.run_rule_now(db, rule.id)
             assert created_task.recurring_rule_id == rule.id
         print(f"{OK_PREFIX} Контакты (несколько номеров + поиск) и ручной запуск повторяющейся задачи")
+
+        # 5.5. Полный цикл передачи дежурств, возврат с проверки, глобальный поиск, аудит, CSV и magic bytes (v2.0.1)
+        async with session_factory() as db:
+            admin_id = (
+                await db.execute(
+                    select(User.id).join(Role, User.role_id == Role.id).where(Role.code == RoleCode.ADMIN).limit(1)
+                )
+            ).scalar_one()
+            admin = await auth_user_service.load_user_with_rbac(db, admin_id)
+            assert admin is not None
+            duty2_obj = await auth_user_service.create_user_by_admin(
+                db,
+                AdminCreateUserIn(
+                    username="autotest_duty2",
+                    full_name="Второй Дежурный",
+                    password="TestPassword123!",
+                    role_code=RoleCode.USER,
+                    is_duty_eligible=True,
+                    must_change_password=False,
+                ),
+            )
+            duty2 = await auth_user_service.load_user_with_rbac(db, duty2_obj.id)
+            assert duty2 is not None
+
+            tpl = await duty_service.get_duty_template(db)
+            sub = await duty_service.submit_handover(
+                db,
+                DutyHandoverSubmitIn(
+                    checklist=[DutyChecklistAnswerIn(key=i.key, is_checked=True, note="Ок") for i in tpl.checklist_schema],
+                    fields=[DutyFieldAnswerIn(key=f.key, value="Без замечаний УникальныйМаркерДежурства") for f in tpl.fields_schema],
+                ),
+                actor=admin,
+            )
+            assert sub.status == "submitted"
+            acc = await duty_service.accept_handover(db, sub.id, DutyHandoverAcceptIn(receiver_notes="Смену принял"), actor=duty2)
+            assert acc.status == "accepted"
+            app = await duty_service.approve_handover(db, sub.id, actor=admin)
+            assert app.status == "approved"
+            emg = await duty_service.emergency_switch_duty(db, DutyEmergencySwitchIn(to_user_id=admin.id, reason="Тест аварийного переключения"), actor=admin)
+            assert emg.status == "approved"
+
+            # Проверка экспорта CSV (дежурства, задачи, аналитика)
+            csv_duty = await duty_api.export_handovers_csv(status_filter=None, from_user_id=None, to_user_id=None, date_from=None, date_to=None, _=admin, db=db)
+            assert b"\xd0\xa0\xd0\xb0\xd0\xb7\xd1\x80\xd0\xb5\xd1\x88\xd0\xb5\xd0\xbd\xd0\xbe" in csv_duty.body
+            csv_tasks = await tasks_api.export_tasks_csv(q=None, assignee_id=None, task_type_id=None, priority=None, tag_ids=None, only_overdue=False, only_duty=False, status_slug=None, include_old_closed=True, _=admin, db=db)
+            assert len(csv_tasks.body) > 20
+            csv_an = await analytics_api.export_employees_analytics_csv(date_from=None, date_to=None, include_inactive=False, _=admin, db=db)
+            assert len(csv_an.body) > 20
+
+            # Проверка глобального поиска (дежурства + защита от пробелов и HTML-тегов)
+            empty_search = await search_api.global_search(q="  ", current_user=admin, db=db)
+            assert not empty_search.tasks and not empty_search.duty_handovers
+            duty_search = await search_api.global_search(q="УникальныйМаркерДежурства", current_user=admin, db=db)
+            assert any(h.id == sub.id for h in duty_search.duty_handovers)
+
+            # Проверка возврата задачи с проверки и русифицированного журнала аудита
+            in_rev = (await db.execute(select(TaskStatus).where(TaskStatus.code == "in_review"))).scalar_one()
+            t_any = (await db.execute(select(Task).limit(1))).scalar_one()
+            t_any.status_id = in_rev.id
+            await db.commit()
+            ret_t = await task_service.return_task_from_review(db, t_any.id, "Доработать автотест", actor=admin)
+            assert ret_t.status.code == "in_progress"
+
+            audit_res = await audit_api.list_audit_logs(action="task.return_from_review", actor_username=None, date_from=None, date_to=None, limit=10, offset=0, _=admin, db=db)
+            assert audit_res.total >= 1 and audit_res.items[0].action_label == "Возврат задачи с проверки в работу"
+
+            # Проверка magic bytes (блокировка EXE под PDF, разрешение UTF-16 BOM)
+            blocked_exe = False
+            try:
+                file_storage.validate_magic_bytes(".pdf", b"MZ\x90\x00fake")
+            except HTTPException:
+                blocked_exe = True
+            assert blocked_exe, "Не заблокирован EXE с расширением .pdf!"
+            file_storage.validate_magic_bytes(".csv", b"\xff\xfeA\x00;\x00B\x00")
+        print(f"{OK_PREFIX} Дежурства (сдача/принятие/разрешение/аварийка/CSV), поиск, возврат с проверки, аудит и magic bytes (v2.0.1)")
 
         # 6. Очистка базы данных (сохранение пользователей)
         async with session_factory() as db:

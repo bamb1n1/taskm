@@ -89,6 +89,7 @@ async def log_audit(
     *,
     action: str,
     actor: Optional[User] = None,
+    actor_id: Optional[int] = None,
     actor_username: Optional[str] = None,
     entity_type: Optional[str] = None,
     entity_id: Optional[int] = None,
@@ -100,7 +101,7 @@ async def log_audit(
         uname = (actor.username if actor else actor_username) or "system"
         db.add(
             AuditLog(
-                actor_id=actor.id if actor else None,
+                actor_id=actor.id if actor else actor_id,
                 actor_username=uname[:64],
                 action=action[:64],
                 entity_type=entity_type[:64] if entity_type else None,

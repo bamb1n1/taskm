@@ -302,18 +302,22 @@ export const BoardPage: React.FC<BoardPageProps> = ({
         onCreateTask={() => onCreateTask?.()}
         onOpenColumnManager={() => setIsColumnManagerOpen(true)}
         dutyModuleEnabled={dutyModuleEnabled}
-        onExportCsv={() =>
-          tasksApi.exportCsv({
-            q: debouncedQuery || undefined,
-            assignee_id: filters.assignee_id || undefined,
-            task_type_id: filters.task_type_id || undefined,
-            priority: filters.priority || undefined,
-            tag_ids: filters.tag_ids.length > 0 ? filters.tag_ids : undefined,
-            only_overdue: filters.only_overdue || undefined,
-            only_duty: filters.only_duty || undefined,
-            status_slug: filters.status_slug || undefined,
-          })
-        }
+        onExportCsv={async () => {
+          try {
+            await tasksApi.exportCsv({
+              q: debouncedQuery || undefined,
+              assignee_id: filters.assignee_id || undefined,
+              task_type_id: filters.task_type_id || undefined,
+              priority: filters.priority || undefined,
+              tag_ids: filters.tag_ids.length > 0 ? filters.tag_ids : undefined,
+              only_overdue: filters.only_overdue || undefined,
+              only_duty: filters.only_duty || undefined,
+              status_slug: filters.status_slug || undefined,
+            });
+          } catch (err) {
+            setErrorBanner(extractApiErrorMessage(err, 'Не удалось выгрузить задачи в CSV.'));
+          }
+        }}
       />
 
       {/* Область просроченных задач (напоминание под строкой поиска) */}

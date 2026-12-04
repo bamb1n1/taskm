@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { extractApiErrorMessage } from '../../api/client';
 import { auditApi, type AuditLogItem } from '../../api/endpoints';
 
 const PAGE_SIZE = 25;
@@ -28,9 +29,11 @@ export const AuditAdminTab: React.FC = () => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await auditApi.list({
         action: action.trim() || undefined,
@@ -43,6 +46,8 @@ export const AuditAdminTab: React.FC = () => {
       setItems(res.items);
       setTotal(res.total);
       if (res.action_options?.length) setActionOptions(res.action_options);
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Не удалось загрузить журнал аудита.'));
     } finally {
       setLoading(false);
     }
@@ -129,6 +134,13 @@ export const AuditAdminTab: React.FC = () => {
           </button>
         )}
       </div>
+
+      {error && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-5 py-3.5 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="card-surface overflow-hidden">
         {loading ? (

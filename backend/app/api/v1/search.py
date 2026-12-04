@@ -112,36 +112,48 @@ async def global_search(
     db: AsyncSession = Depends(get_db),
 ) -> GlobalSearchOut:
     needle = q.strip()
+    if len(needle) < 2:
+        return GlobalSearchOut(tasks=[], duty_handovers=[], kb_pages=[], contacts=[])
     low = needle.lower()
     pattern = f"%{needle}%"
     flags = await get_all_module_flags(db)
 
-    # 1. Задачи (включая архив и комментарии)
-    comment_task_ids = select(TaskComment.task_id).where(TaskComment.body.ilike(pattern))
+    # 1. Задачи (включая архив и комментарии; исключаем ложные совпадения по HTML-тегам)
+    comment_matched_ids = set(
+        (await db.execute(select(TaskComment.task_id).where(TaskComment.body.ilike(pattern)))).scalars().all()
+    )
+    task_conds = [Task.title.ilike(pattern), Task.description.ilike(pattern)]
+    if comment_matched_ids:
+        task_conds.append(Task.id.in_(comment_matched_ids))
     task_rows = list(
         (
             await db.execute(
                 select(Task)
                 .options(selectinload(Task.status), selectinload(Task.assignee))
-                .where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern), Task.id.in_(comment_task_ids)))
+                .where(or_(*task_conds))
                 .order_by(Task.updated_at.desc())
-                .limit(15)
+                .limit(60)
             )
         )
         .scalars()
         .all()
     )
-    tasks_out = [
-        GlobalSearchTaskHit(
-            id=t.id, title=t.title,
-            status_name=t.status.name if t.status else "",
-            status_color=(t.status.color_hex or "#64748B") if t.status else "#64748B",
-            is_closed=bool(t.status.is_closed) if t.status else False,
-            assignee_name=t.assignee.full_name if t.assignee else None,
-            deadline=t.deadline,
-        )
-        for t in task_rows
-    ]
+    tasks_out: list[GlobalSearchTaskHit] = []
+    for t in task_rows:
+        plain_desc = strip_html_to_text(t.description or "").lower()
+        if low in (t.title or "").lower() or low in plain_desc or t.id in comment_matched_ids:
+            tasks_out.append(
+                GlobalSearchTaskHit(
+                    id=t.id, title=t.title,
+                    status_name=t.status.name if t.status else "",
+                    status_color=(t.status.color_hex or "#64748B") if t.status else "#64748B",
+                    is_closed=bool(t.status.is_closed) if t.status else False,
+                    assignee_name=t.assignee.full_name if t.assignee else None,
+                    deadline=t.deadline,
+                )
+            )
+            if len(tasks_out) >= 15:
+                break
 
     # 2. Карточки передачи дежурства (строго для допущенных к разделу)
     duty_out: list[GlobalSearchDutyHit] = []
@@ -161,7 +173,7 @@ async def global_search(
                         selectinload(DutyHandover.approved_by),
                     )
                     .order_by(DutyHandover.created_at.desc(), DutyHandover.id.desc())
-                    .limit(400)
+                    .limit(1000)
                 )
             )
             .scalars()
@@ -188,22 +200,25 @@ async def global_search(
             if len(duty_out) >= 10:
                 break
 
-    # 3. База знаний (с очисткой HTML)
+    # 3. База знаний (исключаем совпадения только в HTML-тегах)
     kb_out: list[GlobalSearchKbHit] = []
     if flags.get("kb_module_enabled", True):
         kb_rows = list(
-            (await db.execute(select(KbPage).where(or_(KbPage.title.ilike(pattern), KbPage.content.ilike(pattern))).order_by(KbPage.updated_at.desc()).limit(10)))
+            (await db.execute(select(KbPage).where(or_(KbPage.title.ilike(pattern), KbPage.content.ilike(pattern))).order_by(KbPage.updated_at.desc()).limit(40)))
             .scalars()
             .all()
         )
         for p in kb_rows:
             plain = " ".join(strip_html_to_text(p.content or "").split())
-            kb_out.append(GlobalSearchKbHit(id=p.id, title=p.title, snippet=plain[:140]))
+            if low in (p.title or "").lower() or low in plain.lower():
+                kb_out.append(GlobalSearchKbHit(id=p.id, title=p.title, snippet=plain[:140]))
+                if len(kb_out) >= 10:
+                    break
 
     # 4. Контакты
     contacts_out: list[GlobalSearchContactHit] = []
     if flags.get("contacts_module_enabled", True):
-        c_rows = list((await db.execute(select(Contact).order_by(Contact.full_name.asc()).limit(200))).scalars().all())
+        c_rows = list((await db.execute(select(Contact).order_by(Contact.full_name.asc()).limit(2000))).scalars().all())
         for c in c_rows:
             hay = " ".join([c.full_name or "", c.organization or "", c.department or "", " ".join(c.phones or [])]).lower()
             if low in hay:

@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -101,10 +102,11 @@ class FileStorageService:
                 detail=f"Содержимое файла не соответствует расширению '{suffix}'.",
             )
         if suffix in _TEXT_EXTENSIONS and b"\x00" in header[:4096]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Файл с расширением '{suffix}' содержит бинарные данные и отклонён.",
-            )
+            if not header.startswith((b"\xff\xfe", b"\xfe\xff")):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Файл с расширением '{suffix}' содержит бинарные данные и отклонён.",
+                )
 
     @staticmethod
     def sanitize_original_filename(filename: str | None) -> str:
@@ -131,7 +133,9 @@ class FileStorageService:
             ) from exc
         return candidate
 
-    async def save_upload(self, task_id: int, upload: UploadFile) -> StoredFileInfo:
+    async def save_upload(
+        self, task_id: int, upload: UploadFile, *, current_used_bytes: int | None = None
+    ) -> StoredFileInfo:
         """
         Потоково сохраняет UploadFile в поддиректорию task_{task_id}/,
         проверяет лимит размера и вычисляет SHA-256.
@@ -152,8 +156,11 @@ class FileStorageService:
         abs_path.parent.mkdir(parents=True, exist_ok=True)
 
         max_total_bytes = settings.attachments_max_total_mb * 1024 * 1024
-        used_bytes = await aiofiles.os.path.getsize(abs_path) if abs_path.exists() else 0
-        # Квота проверяется по суммарному лимиту
+        used_bytes = (
+            current_used_bytes
+            if current_used_bytes is not None
+            else await asyncio.to_thread(self.get_total_used_bytes)
+        )
         if used_bytes >= max_total_bytes:
             await upload.close()
             raise HTTPException(

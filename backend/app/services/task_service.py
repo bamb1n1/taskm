@@ -865,7 +865,11 @@ async def upload_task_attachment(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
     await _ensure_can_upload_attachment(db, task, actor)
-    stored = await file_storage.save_upload(task_id, upload)
+    used_bytes = int(
+        (await db.execute(select(func.coalesce(func.sum(TaskAttachment.file_size_bytes), 0)))).scalar_one()
+        or 0
+    )
+    stored = await file_storage.save_upload(task_id, upload, current_used_bytes=used_bytes)
     attachment = TaskAttachment(
         task_id=task_id,
         uploaded_by_id=actor.id,

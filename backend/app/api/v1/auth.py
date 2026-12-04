@@ -34,7 +34,7 @@ async def login(
     except HTTPException:
         await log_audit(db, action="auth.login_failed", actor_username=payload.username, ip_address=ip, commit=True)
         raise
-    await log_audit(db, action="auth.login_success", actor_username=result.user.username, ip_address=ip, commit=True)
+    await log_audit(db, action="auth.login_success", actor_id=result.user.id, actor_username=result.user.username, ip_address=ip, commit=True)
     set_auth_cookie(response, result.access_token, max_age=result.expires_in)
     return result
 
@@ -56,11 +56,13 @@ async def get_me(
 @router.post("/change-password", response_model=TokenOut, summary="Смена собственного пароля")
 async def change_password(
     payload: ChangeOwnPasswordIn,
+    request: Request,
     response: Response,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TokenOut:
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else None)
     result = await auth_user_service.change_own_password(db, current_user, payload)
-    await log_audit(db, action="auth.change_password", actor=current_user, commit=True)
+    await log_audit(db, action="auth.change_password", actor=current_user, ip_address=ip, commit=True)
     set_auth_cookie(response, result.access_token, max_age=result.expires_in)
     return result

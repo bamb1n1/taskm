@@ -64,13 +64,17 @@ export const AnalyticsPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() =>
-            analyticsApi.exportEmployeesCsv({
-              date_from: dateFrom || undefined,
-              date_to: dateTo || undefined,
-              include_inactive: includeInactive,
-            })
-          }
+          onClick={async () => {
+            try {
+              await analyticsApi.exportEmployeesCsv({
+                date_from: dateFrom || undefined,
+                date_to: dateTo || undefined,
+                include_inactive: includeInactive,
+              });
+            } catch (err) {
+              setError(extractApiErrorMessage(err, 'Не удалось выгрузить аналитику в CSV.'));
+            }
+          }}
           className="btn-secondary"
         >
           <Download className="h-4 w-4" />

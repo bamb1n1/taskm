@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload
 
 from app.core.security import utc_now_naive
+from app.services.audit_service import log_audit
+from app.services.notification_service import get_manager_and_admin_ids, notify_users
 from app.db.models import (
     DutyHandover,
     DutyHandoverStatus,

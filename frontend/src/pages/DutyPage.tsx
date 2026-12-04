@@ -172,15 +172,19 @@ export const DutyPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() =>
-              dutyApi.exportHandoversCsv({
-                status: statusFilter || undefined,
-                from_user_id: fromUserId || undefined,
-                to_user_id: toUserId || undefined,
-                date_from: dateFrom || undefined,
-                date_to: dateTo || undefined,
-              })
-            }
+            onClick={async () => {
+              try {
+                await dutyApi.exportHandoversCsv({
+                  status: statusFilter || undefined,
+                  from_user_id: fromUserId || undefined,
+                  to_user_id: toUserId || undefined,
+                  date_from: dateFrom || undefined,
+                  date_to: dateTo || undefined,
+                });
+              } catch (err) {
+                setError(extractApiErrorMessage(err, 'Не удалось выгрузить журнал дежурств в CSV.'));
+              }
+            }}
             className="btn-secondary"
           >
             <Download className="h-4 w-4" />
