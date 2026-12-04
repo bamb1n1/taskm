@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Columns3,
+  Download,
   Plus,
   RotateCcw,
   Search,
@@ -18,6 +19,9 @@ export interface BoardFiltersState {
   task_type_id: number | '';
   priority: TaskPriority | '';
   tag_ids: number[];
+  only_overdue: boolean;
+  only_duty: boolean;
+  status_slug: string;
 }
 
 interface BoardFilterBarProps {
@@ -31,6 +35,8 @@ interface BoardFilterBarProps {
   canManageColumns: boolean;
   onCreateTask: () => void;
   onOpenColumnManager: () => void;
+  onExportCsv?: () => void;
+  dutyModuleEnabled?: boolean;
 }
 
 export const BoardFilterBar: React.FC<BoardFilterBarProps> = ({
@@ -44,6 +50,8 @@ export const BoardFilterBar: React.FC<BoardFilterBarProps> = ({
   canManageColumns,
   onCreateTask,
   onOpenColumnManager,
+  onExportCsv,
+  dutyModuleEnabled = false,
 }) => {
   const [isTagsOpen, setIsTagsOpen] = useState(false);
   const tagsDropdownRef = useRef<HTMLDivElement>(null);
@@ -63,7 +71,10 @@ export const BoardFilterBar: React.FC<BoardFilterBarProps> = ({
       filters.assignee_id !== '' ||
       filters.task_type_id !== '' ||
       filters.priority !== '' ||
-      filters.tag_ids.length > 0
+      filters.tag_ids.length > 0 ||
+      filters.only_overdue ||
+      filters.only_duty ||
+      Boolean(filters.status_slug)
   );
 
   const toggleTag = (tagId: number) => {
@@ -87,6 +98,12 @@ export const BoardFilterBar: React.FC<BoardFilterBarProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          {onExportCsv && (
+            <button type="button" onClick={onExportCsv} className="btn-secondary">
+              <Download className="h-4 w-4" />
+              <span>CSV</span>
+            </button>
+          )}
           {canManageColumns && (
             <button type="button" onClick={onOpenColumnManager} className="btn-secondary">
               <Columns3 className="h-4 w-4" />
@@ -244,6 +261,49 @@ export const BoardFilterBar: React.FC<BoardFilterBarProps> = ({
                 </button>
               )}
             </div>
+          )}
+        </div>
+
+        {/* Быстрые фильтры */}
+        <div className="flex w-full flex-wrap items-center gap-2 border-t border-neutral-100 pt-2.5 dark:border-neutral-800">
+          <span className="text-xs font-medium text-neutral-400">Быстрые фильтры:</span>
+          <button
+            type="button"
+            onClick={() => onChange({ ...filters, status_slug: filters.status_slug === 'in_review' ? '' : 'in_review' })}
+            className={[
+              'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+              filters.status_slug === 'in_review'
+                ? 'border-accent bg-accent text-white dark:border-accent-dark dark:bg-accent-dark'
+                : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-200',
+            ].join(' ')}
+          >
+            На проверке
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({ ...filters, only_overdue: !filters.only_overdue })}
+            className={[
+              'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+              filters.only_overdue
+                ? 'border-red-600 bg-red-600 text-white'
+                : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-200',
+            ].join(' ')}
+          >
+            Просроченные
+          </button>
+          {dutyModuleEnabled && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...filters, only_duty: !filters.only_duty })}
+              className={[
+                'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                filters.only_duty
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-surface-darkSubtle dark:text-neutral-200',
+              ].join(' ')}
+            >
+              Дежурные
+            </button>
           )}
         </div>
 

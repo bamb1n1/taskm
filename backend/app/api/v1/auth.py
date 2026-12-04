@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import get_current_user
@@ -16,6 +16,7 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.auth import ChangeOwnPasswordIn, CurrentUserOut, LoginIn, TokenOut
 from app.services import auth_user_service
+from app.services.audit_service import log_audit
 
 router = APIRouter(prefix="/auth", tags=["Аутентификация"])
 
@@ -23,10 +24,17 @@ router = APIRouter(prefix="/auth", tags=["Аутентификация"])
 @router.post("/login", response_model=TokenOut, summary="Вход в систему по логину и паролю")
 async def login(
     payload: LoginIn,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenOut:
-    result = await auth_user_service.authenticate_user(db, payload)
+    ip = request.headers.get("x-real-ip") or (request.client.host if request.client else None)
+    try:
+        result = await auth_user_service.authenticate_user(db, payload)
+    except HTTPException:
+        await log_audit(db, action="auth.login_failed", actor_username=payload.username, ip_address=ip, commit=True)
+        raise
+    await log_audit(db, action="auth.login_success", actor_username=result.user.username, ip_address=ip, commit=True)
     set_auth_cookie(response, result.access_token, max_age=result.expires_in)
     return result
 
@@ -53,5 +61,6 @@ async def change_password(
     db: AsyncSession = Depends(get_db),
 ) -> TokenOut:
     result = await auth_user_service.change_own_password(db, current_user, payload)
+    await log_audit(db, action="auth.change_password", actor=current_user, commit=True)
     set_auth_cookie(response, result.access_token, max_age=result.expires_in)
     return result

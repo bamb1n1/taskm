@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
+  Download,
   RotateCcw,
   TrendingUp,
   XCircle,
@@ -52,13 +53,29 @@ export const AnalyticsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Заголовок */}
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
-          Аналитика
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-          Соотношение успешно закрытых и невыполненных задач по каждому сотруднику
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+            Аналитика
+          </h1>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+            Соотношение успешно закрытых и невыполненных задач по каждому сотруднику
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            analyticsApi.exportEmployeesCsv({
+              date_from: dateFrom || undefined,
+              date_to: dateTo || undefined,
+              include_inactive: includeInactive,
+            })
+          }
+          className="btn-secondary"
+        >
+          <Download className="h-4 w-4" />
+          <span>Экспорт CSV</span>
+        </button>
       </div>
 
       {/* Фильтры периода */}

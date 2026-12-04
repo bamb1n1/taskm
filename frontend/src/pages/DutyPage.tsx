@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   FileText,
   Send,
   Settings2,
@@ -156,6 +157,22 @@ export const DutyPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              dutyApi.exportHandoversCsv({
+                status: statusFilter || undefined,
+                from_user_id: fromUserId || undefined,
+                to_user_id: toUserId || undefined,
+                date_from: dateFrom || undefined,
+                date_to: dateTo || undefined,
+              })
+            }
+            className="btn-secondary"
+          >
+            <Download className="h-4 w-4" />
+            <span>Экспорт CSV</span>
+          </button>
           {isAdmin && (
             <button
               type="button"

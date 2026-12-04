@@ -8,6 +8,7 @@ interface BrandingContextValue {
   dutyModuleEnabled: boolean;
   kbModuleEnabled: boolean;
   contactsModuleEnabled: boolean;
+  allowDbReset: boolean;
   refreshBranding: () => Promise<void>;
   updateAppTitle: (nextTitle: string) => Promise<string>;
   updateModules: (payload: Partial<AppModulesFlags>) => Promise<AppModulesFlags>;
@@ -20,6 +21,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [dutyModuleEnabled, setDutyModuleEnabled] = useState<boolean>(true);
   const [kbModuleEnabled, setKbModuleEnabled] = useState<boolean>(true);
   const [contactsModuleEnabled, setContactsModuleEnabled] = useState<boolean>(true);
+  const [allowDbReset, setAllowDbReset] = useState<boolean>(false);
 
   const applyFlags = (data: Partial<AppModulesFlags>) => {
     if (typeof data.duty_module_enabled === 'boolean') setDutyModuleEnabled(data.duty_module_enabled);
@@ -31,6 +33,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       const data = await settingsApi.getBranding();
       if (data.app_title && data.app_title.trim()) setAppTitle(data.app_title.trim());
+      if (typeof data.allow_db_reset === 'boolean') setAllowDbReset(data.allow_db_reset);
       applyFlags(data);
     } catch {
       // Оставляем значения по умолчанию при недоступности API
@@ -64,11 +67,12 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       dutyModuleEnabled,
       kbModuleEnabled,
       contactsModuleEnabled,
+      allowDbReset,
       refreshBranding,
       updateAppTitle,
       updateModules,
     }),
-    [appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, refreshBranding, updateAppTitle, updateModules]
+    [appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, allowDbReset, refreshBranding, updateAppTitle, updateModules]
   );
 
   return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;

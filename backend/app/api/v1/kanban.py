@@ -41,6 +41,9 @@ async def get_board(
     task_type_id: Optional[int] = Query(default=None),
     priority: Optional[TaskPriority] = Query(default=None),
     tag_ids: Optional[list[int]] = Query(default=None),
+    only_overdue: bool = Query(default=False),
+    only_duty: bool = Query(default=False),
+    status_slug: Optional[str] = Query(default=None),
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> KanbanBoardOut:
@@ -51,6 +54,9 @@ async def get_board(
         task_type_id=task_type_id,
         priority=priority,
         tag_ids=tag_ids,
+        only_overdue=only_overdue,
+        only_duty=only_duty,
+        status_slug=status_slug,
     )
 
 

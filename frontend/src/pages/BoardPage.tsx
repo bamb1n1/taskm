@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, AlertTriangle, Calendar, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
-import { kanbanApi, tagsApi, taskTypesApi, usersApi } from '../api/endpoints';
+import { kanbanApi, tagsApi, taskTypesApi, tasksApi, usersApi } from '../api/endpoints';
 import {
   BoardFilterBar,
   type BoardFiltersState,
@@ -25,6 +25,9 @@ const INITIAL_FILTERS: BoardFiltersState = {
   task_type_id: '',
   priority: '',
   tag_ids: [],
+  only_overdue: false,
+  only_duty: false,
+  status_slug: '',
 };
 
 interface DragState {
@@ -102,6 +105,9 @@ export const BoardPage: React.FC<BoardPageProps> = ({
         task_type_id: filters.task_type_id || undefined,
         priority: filters.priority || undefined,
         tag_ids: filters.tag_ids.length > 0 ? filters.tag_ids : undefined,
+        only_overdue: filters.only_overdue || undefined,
+        only_duty: filters.only_duty || undefined,
+        status_slug: filters.status_slug || undefined,
       });
       setBoard(data);
     } catch (err) {
@@ -115,6 +121,9 @@ export const BoardPage: React.FC<BoardPageProps> = ({
     filters.task_type_id,
     filters.priority,
     filters.tag_ids,
+    filters.only_overdue,
+    filters.only_duty,
+    filters.status_slug,
   ]);
 
   useEffect(() => {
@@ -292,6 +301,18 @@ export const BoardPage: React.FC<BoardPageProps> = ({
         canManageColumns={canManageColumns}
         onCreateTask={() => onCreateTask?.()}
         onOpenColumnManager={() => setIsColumnManagerOpen(true)}
+        dutyModuleEnabled={dutyModuleEnabled}
+        onExportCsv={() =>
+          tasksApi.exportCsv({
+            q: debouncedQuery || undefined,
+            assignee_id: filters.assignee_id || undefined,
+            task_type_id: filters.task_type_id || undefined,
+            priority: filters.priority || undefined,
+            only_overdue: filters.only_overdue || undefined,
+            only_duty: filters.only_duty || undefined,
+            status_slug: filters.status_slug || undefined,
+          })
+        }
       />
 
       {/* Область просроченных задач (напоминание под строкой поиска) */}

@@ -198,7 +198,11 @@ export const tagsApi = {
 // =============================================================================
 export const kanbanApi = {
   async getBoard(
-    params?: Pick<TaskFilterParams, 'q' | 'assignee_id' | 'task_type_id' | 'priority' | 'tag_ids'>
+    params?: Pick<TaskFilterParams, 'q' | 'assignee_id' | 'task_type_id' | 'priority' | 'tag_ids'> & {
+      only_overdue?: boolean;
+      only_duty?: boolean;
+      status_slug?: string;
+    }
   ): Promise<KanbanBoard> {
     const { data } = await apiClient.get<KanbanBoard>('/kanban/board', { params });
     return data;
@@ -252,6 +256,16 @@ export const tasksApi = {
   },
   async delete(taskId: number): Promise<void> {
     await apiClient.delete(`/tasks/${taskId}`);
+  },
+  async returnFromReview(taskId: number, reason: string): Promise<TaskDetail> {
+    const { data } = await apiClient.post<TaskDetail>(`/tasks/${taskId}/return-from-review`, {
+      reason,
+    });
+    return data;
+  },
+  async exportCsv(params?: Record<string, unknown>): Promise<void> {
+    const response = await apiClient.get<Blob>('/tasks/export', { params, responseType: 'blob' });
+    triggerBlobDownload(response.data, 'tasks_export.csv');
   },
 
   // Подзадачи / чек-листы
@@ -341,6 +355,17 @@ export const calendarApi = {
   },
 };
 
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 export const analyticsApi = {
   async getEmployeesStats(params?: AnalyticsFilterParams): Promise<EmployeeAnalyticsResponse> {
     const { data } = await apiClient.get<EmployeeAnalyticsResponse>(
@@ -348,6 +373,13 @@ export const analyticsApi = {
       { params }
     );
     return data;
+  },
+  async exportEmployeesCsv(params?: AnalyticsFilterParams): Promise<void> {
+    const response = await apiClient.get<Blob>('/analytics/employees/export', {
+      params,
+      responseType: 'blob',
+    });
+    triggerBlobDownload(response.data, 'analytics_employees.csv');
   },
 };
 
@@ -358,14 +390,14 @@ export interface AppModulesFlags {
 }
 
 export const settingsApi = {
-  async getBranding(): Promise<{ app_title: string } & AppModulesFlags> {
-    const { data } = await apiClient.get<{ app_title: string } & AppModulesFlags>(
+  async getBranding(): Promise<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags> {
+    const { data } = await apiClient.get<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags>(
       '/settings/branding'
     );
     return data;
   },
-  async updateBranding(appTitle: string): Promise<{ app_title: string } & AppModulesFlags> {
-    const { data } = await apiClient.put<{ app_title: string } & AppModulesFlags>(
+  async updateBranding(appTitle: string): Promise<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags> {
+    const { data } = await apiClient.put<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags>(
       '/settings/branding',
       { app_title: appTitle }
     );
@@ -375,10 +407,13 @@ export const settingsApi = {
     const { data } = await apiClient.put<AppModulesFlags>('/settings/modules', payload);
     return data;
   },
-  async resetDatabase(confirmText: string): Promise<{ message: string; deleted: Record<string, number> }> {
+  async resetDatabase(
+    confirmText: string,
+    currentPassword: string
+  ): Promise<{ message: string; deleted: Record<string, number> }> {
     const { data } = await apiClient.post<{ message: string; deleted: Record<string, number> }>(
       '/settings/reset-database',
-      { confirm_text: confirmText }
+      { confirm_text: confirmText, current_password: currentPassword }
     );
     return data;
   },
@@ -467,6 +502,13 @@ export const dutyApi = {
       params: { date_from: dateFrom, date_to: dateTo },
     });
     return data;
+  },
+  async exportHandoversCsv(params?: Record<string, unknown>): Promise<void> {
+    const response = await apiClient.get<Blob>('/duty/handovers/export', {
+      params,
+      responseType: 'blob',
+    });
+    triggerBlobDownload(response.data, 'duty_handovers.csv');
   },
 };
 
@@ -568,5 +610,104 @@ export const contactsApi = {
   },
   async delete(contactId: number): Promise<void> {
     await apiClient.delete(`/contacts/${contactId}`);
+  },
+};
+
+
+// =============================================================================
+// 10. Уведомления, Глобальный поиск и Журнал аудита (v2.0.1)
+// =============================================================================
+export interface NotificationItem {
+  id: number;
+  event_type: string;
+  title: string;
+  message: string;
+  entity_type: string | null;
+  entity_id: number | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  items: NotificationItem[];
+  unread_count: number;
+}
+
+export const notificationsApi = {
+  async list(limit = 30): Promise<NotificationListResponse> {
+    const { data } = await apiClient.get<NotificationListResponse>('/notifications', {
+      params: { limit },
+    });
+    return data;
+  },
+  async markRead(id: number): Promise<void> {
+    await apiClient.post(`/notifications/${id}/read`);
+  },
+  async markAllRead(): Promise<void> {
+    await apiClient.post('/notifications/read-all');
+  },
+};
+
+export interface GlobalSearchResponse {
+  tasks: Array<{
+    id: number;
+    title: string;
+    status_name: string;
+    status_color: string;
+    is_closed: boolean;
+    assignee_name: string | null;
+    deadline: string | null;
+  }>;
+  kb_pages: Array<{
+    id: number;
+    title: string;
+    snippet: string;
+  }>;
+  contacts: Array<{
+    id: number;
+    full_name: string;
+    phones: string[];
+    organization: string | null;
+    department: string | null;
+  }>;
+}
+
+export const searchApi = {
+  async search(q: string): Promise<GlobalSearchResponse> {
+    const { data } = await apiClient.get<GlobalSearchResponse>('/search', { params: { q } });
+    return data;
+  },
+};
+
+export interface AuditLogItem {
+  id: number;
+  actor_id: number | null;
+  actor_username: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: number | null;
+  ip_address: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export const auditApi = {
+  async list(params?: {
+    action?: string;
+    actor_username?: string;
+    date_from?: string;
+    date_to?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<AuditLogListResponse> {
+    const { data } = await apiClient.get<AuditLogListResponse>('/audit', { params });
+    return data;
   },
 };

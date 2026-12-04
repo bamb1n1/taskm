@@ -5,6 +5,8 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import Response
+from app.services.csv_export import build_csv_response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import require_admin, require_duty_access, require_duty_module_enabled, require_manager_or_admin
@@ -101,6 +103,40 @@ async def submit_handover(
     db: AsyncSession = Depends(get_db),
 ) -> DutyHandoverDetailOut:
     return await duty_service.submit_handover(db, payload, actor=actor)
+
+
+@router.get("/handovers/export", summary="Экспорт журнала передач дежурств в CSV")
+async def export_handovers_csv(
+    status_filter: Optional[DutyHandoverStatus] = Query(default=None, alias="status"),
+    from_user_id: Optional[int] = Query(default=None),
+    to_user_id: Optional[int] = Query(default=None),
+    date_from: Optional[date] = Query(default=None),
+    date_to: Optional[date] = Query(default=None),
+    _: User = Depends(require_duty_access),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    res = await duty_service.list_handovers(
+        db, status_filter=status_filter, from_user_id=from_user_id,
+        to_user_id=to_user_id, date_from=date_from, date_to=date_to, limit=2000, offset=0,
+    )
+    rows = [
+        [
+            h.id,
+            h.shift_started_at.strftime("%Y-%m-%d %H:%M") if h.shift_started_at else "",
+            h.shift_ended_at.strftime("%Y-%m-%d %H:%M") if h.shift_ended_at else "",
+            h.from_user.full_name if h.from_user else "",
+            h.to_user.full_name if h.to_user else "",
+            h.approved_by.full_name if h.approved_by else "",
+            h.status.value,
+            h.receiver_notes or h.emergency_reason or "",
+        ]
+        for h in res.items
+    ]
+    return build_csv_response(
+        "duty_handovers.csv",
+        ["ID", "Начало смены", "Конец смены", "Сдал", "Принял", "Разрешил", "Статус", "Замечания/Причина"],
+        rows,
+    )
 
 
 @router.get("/handovers/{handover_id}", response_model=DutyHandoverDetailOut, summary="Полная карточка передачи")

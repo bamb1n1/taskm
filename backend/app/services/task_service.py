@@ -63,7 +63,9 @@ from app.schemas.task import (
     TaskUpdateIn,
     TeamAnalyticsSummaryOut,
 )
+from app.services.audit_service import log_audit
 from app.services.file_storage import file_storage
+from app.services.notification_service import get_manager_and_admin_ids, notify_users
 from app.services.kanban_service import (
     apply_closed_audit_fields,
     apply_duty_task_status_assignee,
@@ -158,6 +160,9 @@ def _apply_task_filters(
     include_old_closed: bool = False,
     deadline_from: Optional[date] = None,
     deadline_to: Optional[date] = None,
+    only_overdue: bool = False,
+    only_duty: bool = False,
+    status_slug: Optional[str] = None,
 ):
     """Единая логика поиска и фильтрации задач для списка, канбана и календаря."""
     if q and q.strip():
@@ -190,8 +195,18 @@ def _apply_task_filters(
             )
         )
     if tag_ids:
-        # Задача должна содержать хотя бы один из указанных тегов (без дубликатов строк)
         stmt = stmt.where(Task.tags.any(Tag.id.in_(tag_ids)))
+    if only_overdue:
+        today = date.today()
+        stmt = stmt.where(
+            Task.deadline.is_not(None),
+            Task.deadline < today,
+            Task.status.has(TaskStatus.is_closed.is_(False)),
+        )
+    if only_duty:
+        stmt = stmt.where(Task.is_duty_task.is_(True))
+    if status_slug:
+        stmt = stmt.where(Task.status.has(TaskStatus.code == status_slug))
     return stmt
 
 
@@ -1010,6 +1025,9 @@ async def get_kanban_board(
     task_type_id: Optional[int] = None,
     priority: Optional[TaskPriority] = None,
     tag_ids: Optional[list[int]] = None,
+    only_overdue: bool = False,
+    only_duty: bool = False,
+    status_slug: Optional[str] = None,
 ) -> KanbanBoardOut:
     """Возвращает единую командную канбан-доску с колонками и карточками задач."""
     columns = await list_columns(db)
@@ -1025,6 +1043,9 @@ async def get_kanban_board(
         task_type_id=task_type_id,
         priority=priority,
         tag_ids=tag_ids,
+        only_overdue=only_overdue,
+        only_duty=only_duty,
+        status_slug=status_slug,
     )
     tasks = list((await db.execute(stmt)).scalars().all())
 
@@ -1294,3 +1315,79 @@ async def get_employees_analytics(
         summary=summary,
         employees=items,
     )
+
+
+async def return_task_from_review(
+    db: AsyncSession,
+    task_id: int,
+    reason: str,
+    actor: User,
+) -> TaskDetailOut:
+    """Возвращает задачу из статуса «На проверке» (in_review) обратно в «В работе» (in_progress)."""
+    if not _is_privileged_actor(actor):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Возвращать задачу с проверки может только руководитель или администратор.",
+        )
+    clean_reason = reason.strip()
+    if not clean_reason:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Укажите причину возврата задачи с проверки.",
+        )
+    task = (
+        await db.execute(
+            select(Task).where(Task.id == task_id).options(selectinload(Task.status))
+        )
+    ).scalar_one_or_none()
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
+    if task.status.code != "in_review":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Вернуть с проверки можно только задачу в статусе «Исполнена, на подтверждении».",
+        )
+    in_progress = (
+        await db.execute(select(TaskStatus).where(TaskStatus.code == "in_progress"))
+    ).scalar_one_or_none()
+    if in_progress is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Не найден системный статус «В работе» (in_progress).",
+        )
+
+    prev_assignee_id = task.assignee_id
+    task.status_id = in_progress.id
+    if task.is_duty_task and await is_duty_module_enabled(db):
+        state = await db.get(DutyState, 1)
+        if state and state.current_user_id:
+            task.assignee_id = state.current_user_id
+
+    db.add(
+        TaskComment(
+            task_id=task.id,
+            author_id=actor.id,
+            body=f"↩ Возвращено с проверки: {clean_reason}",
+        )
+    )
+    notify_targets = [uid for uid in {prev_assignee_id, task.assignee_id} if uid]
+    await notify_users(
+        db,
+        notify_targets,
+        event_type="task.returned_from_review",
+        title=f"Задача возвращена с проверки: {task.title}",
+        message=clean_reason,
+        entity_type="task",
+        entity_id=task.id,
+        exclude_user_id=actor.id,
+    )
+    await log_audit(
+        db,
+        action="task.return_from_review",
+        actor=actor,
+        entity_type="task",
+        entity_id=task.id,
+        details={"reason": clean_reason},
+    )
+    await db.commit()
+    return await get_task_detail(db, task.id)

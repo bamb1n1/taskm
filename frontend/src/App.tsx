@@ -111,7 +111,7 @@ export const App: React.FC = () => {
           path="/"
           element={
             <RequireAuth>
-              <Layout />
+              <Layout onSelectTask={openTask} />
             </RequireAuth>
           }
         >

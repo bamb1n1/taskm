@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # Общие параметры приложения
     app_name: str = "Корпоративный таск-менеджер"
-    app_version: str = "2.0.0"
+    app_version: str = "2.0.1"
     debug: bool = False
     enable_docs: bool = False
     api_v1_prefix: str = "/api/v1"
@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Хранилище вложений (примонтированный Docker volume)
     attachments_dir: Path = Path("/data/attachments")
     max_attachment_size_bytes: int = 50 * 1024 * 1024  # 50 МБ на один файл
+    attachments_max_total_mb: int = 10240  # 10 ГБ общая квота хранилища
+    allow_db_reset: bool = False  # Защита очистки БД в продакшене
 
     # CORS (для локальной разработки Vite; в проде фронтенд раздается за тем же Nginx)
     cors_origins: list[str] = Field(

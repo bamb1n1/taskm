@@ -6,6 +6,7 @@ import {
   Clock,
   Lock,
   Repeat,
+  RotateCcw,
   Save,
   Tag as TagIcon,
   Trash2,
@@ -98,6 +99,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [subBusy, setSubBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState('');
 
   // Закрытие по Escape
   useEffect(() => {
@@ -776,6 +779,65 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                   <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
                     Статус «Закрыта» заблокирован до выполнения всех подзадач ({incompleteChecklistCount}).
                   </p>
+                )}
+                {!isCreateMode && task && task.status.code === 'in_review' && (isAdmin || isManager) && (
+                  <div className="mt-2.5 rounded-xl border border-amber-200/80 bg-amber-50/70 p-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
+                    {!returnOpen ? (
+                      <button
+                        type="button"
+                        disabled={isSaving || subBusy}
+                        onClick={() => {
+                          setReturnReason('');
+                          setReturnOpen(true);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Вернуть в работу</span>
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <textarea
+                          rows={2}
+                          value={returnReason}
+                          onChange={(e) => setReturnReason(e.target.value)}
+                          placeholder="Укажите причину возврата с проверки..."
+                          className="input-base h-auto py-2 text-xs"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReturnOpen(false)}
+                            className="btn-secondary h-8 px-2.5 text-xs"
+                          >
+                            Отмена
+                          </button>
+                          <button
+                            type="button"
+                            disabled={subBusy || returnReason.trim().length < 2}
+                            onClick={async () => {
+                              setError(null);
+                              setSubBusy(true);
+                              try {
+                                const updated = await tasksApi.returnFromReview(task.id, returnReason.trim());
+                                applyTaskToForm(updated);
+                                setReturnOpen(false);
+                                setReturnReason('');
+                                onSaved();
+                              } catch (err) {
+                                setError(extractApiErrorMessage(err, 'Не удалось вернуть задачу с проверки.'));
+                              } finally {
+                                setSubBusy(false);
+                              }
+                            }}
+                            className="flex h-8 items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            Отправить
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 

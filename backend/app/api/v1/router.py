@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, app_settings, auth, calendar, contacts, duty, kanban, kb, recurring, task_types, tasks, users
+from app.api.v1 import analytics, app_settings, audit, auth, calendar, contacts, duty, kanban, kb, notifications, recurring, search, task_types, tasks, users
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -18,3 +18,6 @@ api_router.include_router(duty.router)
 api_router.include_router(recurring.router)
 api_router.include_router(kb.router)
 api_router.include_router(contacts.router)
+api_router.include_router(notifications.router)
+api_router.include_router(audit.router)
+api_router.include_router(search.router)

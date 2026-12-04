@@ -8,7 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.rbac import require_admin
+from app.core.security import verify_password
+from app.services.audit_service import log_audit
 from app.db.models import AppSetting, User
 from app.db.session import get_db
 from app.services.app_settings_service import get_all_module_flags, set_module_flags
@@ -25,6 +28,7 @@ class BrandingOut(BaseModel):
     duty_module_enabled: bool = True
     kb_module_enabled: bool = True
     contacts_module_enabled: bool = True
+    allow_db_reset: bool = False
 
 
 class BrandingUpdateIn(BaseModel):
@@ -45,6 +49,7 @@ class ModulesSettingsUpdateIn(BaseModel):
 
 class ResetDatabaseIn(BaseModel):
     confirm_text: str = Field(..., min_length=1, max_length=32)
+    current_password: str = Field(..., min_length=1, max_length=128)
 
 
 class ResetDatabaseOut(BaseModel):
@@ -57,7 +62,7 @@ async def get_branding(db: AsyncSession = Depends(get_db)) -> BrandingOut:
     row = await db.get(AppSetting, "app_title")
     title = row.value.strip() if row and row.value.strip() else DEFAULT_APP_TITLE
     flags = await get_all_module_flags(db)
-    return BrandingOut(app_title=title, **flags)
+    return BrandingOut(app_title=title, allow_db_reset=settings.allow_db_reset, **flags)
 
 
 @router.put("/branding", response_model=BrandingOut, summary="[Админ] Изменить название приложения")
@@ -79,7 +84,7 @@ async def update_branding(
         row.value = clean_title
     await db.commit()
     flags = await get_all_module_flags(db)
-    return BrandingOut(app_title=clean_title, **flags)
+    return BrandingOut(app_title=clean_title, allow_db_reset=settings.allow_db_reset, **flags)
 
 
 @router.get("/modules", response_model=ModulesSettingsOut, summary="Получить состояние подключаемых модулей")
@@ -109,15 +114,27 @@ async def update_modules_settings(
 )
 async def reset_database(
     payload: ResetDatabaseIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ResetDatabaseOut:
+    if not settings.allow_db_reset:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Очистка базы данных отключена политикой сервера (ALLOW_DB_RESET=false).",
+        )
     if payload.confirm_text.strip().upper() != "ОЧИСТИТЬ":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Для подтверждения введите слово «ОЧИСТИТЬ».",
         )
+    if not verify_password(payload.current_password, admin.password_hash):
+        await log_audit(db, action="db.reset_failed_password", actor=admin, commit=True)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Неверный текущий пароль администратора.",
+        )
     deleted = await reset_workspace_data(db)
+    await log_audit(db, action="db.reset", actor=admin, details=deleted, commit=True)
     return ResetDatabaseOut(
         message="База данных успешно очищена. Учётные записи пользователей, права и настройки сохранены.",
         deleted=deleted,

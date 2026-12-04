@@ -28,7 +28,25 @@ _SAFE_EXT_RE = re.compile(r"^\.[a-zA-Z0-9]{1,10}$")
 _BLOCKED_UPLOAD_EXTENSIONS = frozenset({
     ".html", ".htm", ".xhtml", ".svg", ".js", ".mjs", ".cjs",
     ".php", ".jsp", ".asp", ".aspx", ".exe", ".dll", ".bat", ".cmd", ".ps1",
+    ".sh", ".msi", ".com", ".scr", ".vbs",
 })
+
+_MAGIC_SIGNATURES: dict[str, tuple[bytes, ...]] = {
+    ".pdf": (b"%PDF-",),
+    ".zip": (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"),
+    ".docx": (b"PK\x03\x04",),
+    ".xlsx": (b"PK\x03\x04",),
+    ".pptx": (b"PK\x03\x04",),
+    ".odt": (b"PK\x03\x04",),
+    ".ods": (b"PK\x03\x04",),
+    ".doc": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"{\\rtf"),
+    ".xls": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    ".ppt": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    ".7z": (b"7z\xbc\xaf\x27\x1c",),
+    ".rar": (b"Rar!\x1a\x07",),
+}
+_TEXT_EXTENSIONS = frozenset({".txt", ".csv", ".md", ".json", ".xml", ".log", ".ini", ".yaml", ".yml"})
+_EXEC_SIGNATURES = (b"MZ", b"\x7fELF", b"\xca\xfe\xba\xbe", b"#!\x2f")
 
 
 @dataclass(frozen=True)
@@ -52,6 +70,41 @@ class FileStorageService:
     def ensure_base_dir(self) -> None:
         """Создает корневую директорию хранилища, если она отсутствует."""
         self.base_dir.mkdir(parents=True, exist_ok=True)
+
+    def get_total_used_bytes(self) -> int:
+        """Подсчитывает текущий занятый объём хранилища вложений в байтах."""
+        if not self.base_dir.exists():
+            return 0
+        total = 0
+        for p in self.base_dir.rglob('*'):
+            if p.is_file():
+                try:
+                    total += p.stat().st_size
+                except OSError:
+                    pass
+        return total
+
+    @staticmethod
+    def validate_magic_bytes(suffix: str, header: bytes) -> None:
+        """Проверяет соответствие сигнатуры файла заявленному расширению."""
+        if not header:
+            return
+        if any(header.startswith(sig) for sig in _EXEC_SIGNATURES):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Обнаружен исполняемый файл. Загрузка запрещена политикой безопасности.",
+            )
+        expected = _MAGIC_SIGNATURES.get(suffix)
+        if expected and not any(header.startswith(sig) for sig in expected):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Содержимое файла не соответствует расширению '{suffix}'.",
+            )
+        if suffix in _TEXT_EXTENSIONS and b"\x00" in header[:4096]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Файл с расширением '{suffix}' содержит бинарные данные и отклонён.",
+            )
 
     @staticmethod
     def sanitize_original_filename(filename: str | None) -> str:
@@ -98,15 +151,33 @@ class FileStorageService:
         abs_path = self.resolve_safe_path(relative_path)
         abs_path.parent.mkdir(parents=True, exist_ok=True)
 
+        max_total_bytes = settings.attachments_max_total_mb * 1024 * 1024
+        used_bytes = self.get_total_used_bytes()
+        if used_bytes >= max_total_bytes:
+            await upload.close()
+            raise HTTPException(
+                status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+                detail=f"Превышена квота хранилища вложений ({settings.attachments_max_total_mb} МБ).",
+            )
+
         hasher = hashlib.sha256()
         total_bytes = 0
+        first_chunk_checked = False
         try:
             async with aiofiles.open(abs_path, "wb") as out_file:
                 while True:
                     chunk = await upload.read(CHUNK_SIZE)
                     if not chunk:
                         break
+                    if not first_chunk_checked:
+                        self.validate_magic_bytes(suffix, chunk[:4096])
+                        first_chunk_checked = True
                     total_bytes += len(chunk)
+                    if used_bytes + total_bytes > max_total_bytes:
+                        raise HTTPException(
+                            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+                            detail=f"Недостаточно места: превышена квота хранилища ({settings.attachments_max_total_mb} МБ).",
+                        )
                     if total_bytes > self.max_size_bytes:
                         raise HTTPException(
                             status_code=413,

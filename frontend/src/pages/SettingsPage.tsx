@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Columns3,
+  FileClock,
   Palette,
   Save,
   Shield,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { extractApiErrorMessage } from '../api/client';
 import { kanbanApi, settingsApi } from '../api/endpoints';
+import { AuditAdminTab } from '../components/admin/AuditAdminTab';
 import { RbacAdminTab } from '../components/admin/RbacAdminTab';
 import { TaskTypesAdminTab } from '../components/admin/TaskTypesAdminTab';
 import { UsersAdminTab } from '../components/admin/UsersAdminTab';
@@ -22,11 +24,11 @@ import { useAuth } from '../context/AuthContext';
 import { useBranding } from '../context/BrandingContext';
 import type { Column } from '../types';
 
-type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'general';
+type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'audit' | 'general';
 
 export const SettingsPage: React.FC = () => {
-  const { isAdmin, hasPermission, refreshUser } = useAuth();
-  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, updateAppTitle, updateModules } = useBranding();
+  const { isAdmin, isManager, hasPermission, refreshUser } = useAuth();
+  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, allowDbReset, updateAppTitle, updateModules } = useBranding();
   const canManageColumns = hasPermission('kanban:manage_columns');
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'columns');
@@ -42,6 +44,7 @@ export const SettingsPage: React.FC = () => {
   const [moduleNotice, setModuleNotice] = useState<string | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetPassword, setResetPassword] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
@@ -113,10 +116,11 @@ export const SettingsPage: React.FC = () => {
     }
     setResetBusy(true);
     try {
-      const res = await settingsApi.resetDatabase(resetConfirmText.trim());
+      const res = await settingsApi.resetDatabase(resetConfirmText.trim(), resetPassword);
       await refreshUser();
       setResetModalOpen(false);
       setResetConfirmText('');
+      setResetPassword('');
       setResetNotice(
         `${res.message} (удалено задач: ${res.deleted.tasks ?? 0}, страниц базы: ${res.deleted.kb_pages ?? 0}, контактов: ${res.deleted.contacts ?? 0}).`
       );
@@ -137,6 +141,7 @@ export const SettingsPage: React.FC = () => {
     { key: 'rbac', label: 'Права доступа (RBAC)', icon: Shield, visible: isAdmin },
     { key: 'task_types', label: 'Типы задач и цвета', icon: Palette, visible: isAdmin },
     { key: 'columns', label: 'Колонки канбана', icon: Columns3, visible: canManageColumns },
+    { key: 'audit', label: 'Журнал аудита', icon: FileClock, visible: isAdmin || isManager },
     { key: 'general', label: 'Общие', icon: SlidersHorizontal, visible: isAdmin },
   ];
 
@@ -181,6 +186,7 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'users' && isAdmin && <UsersAdminTab />}
       {activeTab === 'rbac' && isAdmin && <RbacAdminTab />}
       {activeTab === 'task_types' && isAdmin && <TaskTypesAdminTab />}
+      {activeTab === 'audit' && (isAdmin || isManager) && <AuditAdminTab />}
       {activeTab === 'columns' && canManageColumns && (
         <div className="card-surface p-6">
           <div className="mb-5 flex items-center justify-between gap-4">
@@ -359,6 +365,7 @@ export const SettingsPage: React.FC = () => {
           ))}
         </div>
 
+        {allowDbReset ? (
         <div className="card-surface max-w-2xl space-y-4 border-red-200/80 p-6 dark:border-red-900/50">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-red-700 dark:text-red-400">
@@ -383,6 +390,7 @@ export const SettingsPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setResetConfirmText('');
+                setResetPassword('');
                 setResetError(null);
                 setResetModalOpen(true);
               }}
@@ -393,6 +401,11 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
         </div>
+        ) : (
+        <div className="card-surface max-w-2xl p-5 text-xs text-neutral-500 dark:text-neutral-400">
+          Функция полной очистки БД отключена политикой сервера (<code>ALLOW_DB_RESET=false</code>).
+        </div>
+        )}
         </div>
       )}
 
@@ -447,6 +460,20 @@ export const SettingsPage: React.FC = () => {
                 className="input-base"
               />
             </div>
+            <div className="mt-3">
+              <label className="mb-1.5 block text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                Текущий пароль администратора:
+              </label>
+              <input
+                type="password"
+                required
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                disabled={resetBusy}
+                placeholder="Введите ваш пароль"
+                className="input-base"
+              />
+            </div>
             <div className="mt-6 flex justify-end gap-2.5">
               <button
                 type="button"
@@ -458,7 +485,7 @@ export const SettingsPage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={resetBusy || resetConfirmText.trim().toUpperCase() !== 'ОЧИСТИТЬ'}
+                disabled={resetBusy || resetConfirmText.trim().toUpperCase() !== 'ОЧИСТИТЬ' || !resetPassword}
                 className="btn-danger min-w-[140px]"
               >
                 {resetBusy ? 'Очистка...' : 'Очистить всё'}

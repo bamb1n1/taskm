@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   BarChart3,
+  Bell,
+  Search,
   BookOpen,
   CalendarDays,
   Phone,
@@ -22,6 +24,9 @@ import { useTheme } from '../../context/ThemeContext';
 
 interface SidebarProps {
   onOpenChangePassword: () => void;
+  onOpenSearch: () => void;
+  onOpenNotifications: () => void;
+  unreadCount: number;
 }
 
 interface NavItem {
@@ -38,7 +43,12 @@ function getInitials(fullName: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  onOpenChangePassword,
+  onOpenSearch,
+  onOpenNotifications,
+  unreadCount,
+}) => {
   const { user, canAccessSettings, canAccessDuty, canAccessRecurring, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled } = useBranding();
@@ -83,6 +93,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenChangePassword }) => {
             Рабочее пространство
           </div>
         </div>
+      </div>
+
+      {/* Глобальный поиск и внутренние уведомления */}
+      <div className="mb-4 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="flex h-10 items-center justify-center gap-2 rounded-xl border border-neutral-200/90 bg-surface-lightMuted px-3 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-200/60 dark:border-neutral-800 dark:bg-surface-darkSubtle dark:text-neutral-200 dark:hover:bg-neutral-800"
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <span>Поиск</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenNotifications}
+          className="relative flex h-10 items-center justify-center gap-2 rounded-xl border border-neutral-200/90 bg-surface-lightMuted px-3 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-200/60 dark:border-neutral-800 dark:bg-surface-darkSubtle dark:text-neutral-200 dark:hover:bg-neutral-800"
+        >
+          <Bell className="h-4 w-4 shrink-0" />
+          <span>События</span>
+          {unreadCount > 0 && (
+            <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Основная навигация — крупные и удобные для клика пункты */}

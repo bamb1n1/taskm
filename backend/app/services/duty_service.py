@@ -589,6 +589,17 @@ async def accept_handover(
     state.updated_by_id = actor.id
 
     await _transfer_open_duty_tasks(db, actor.id)
+    mgr_ids = await get_manager_and_admin_ids(db)
+    await notify_users(
+        db, mgr_ids,
+        event_type="duty.accepted",
+        title="Дежурство принято — требуется разрешение",
+        message=f"{actor.full_name} принял(а) смену (карточка #{handover.id}).",
+        entity_type="duty",
+        entity_id=handover.id,
+        exclude_user_id=actor.id,
+    )
+    await log_audit(db, action="duty.accept", actor=actor, entity_type="duty_handover", entity_id=handover.id)
     await db.commit()
     return await get_handover_detail(db, handover.id)
 

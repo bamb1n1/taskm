@@ -11,7 +11,9 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from app.services.csv_export import build_csv_response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import get_current_user
@@ -86,6 +88,63 @@ async def create_task(
     db: AsyncSession = Depends(get_db),
 ) -> TaskDetailOut:
     return await task_service.create_task(db, payload, actor=current_user)
+
+
+class ReturnFromReviewIn(BaseModel):
+    reason: str = Field(..., min_length=2, max_length=1000)
+
+
+@router.get("/export", summary="Экспорт задач в CSV (Excel)")
+async def export_tasks_csv(
+    q: Optional[str] = Query(default=None),
+    assignee_id: Optional[int] = Query(default=None),
+    task_type_id: Optional[int] = Query(default=None),
+    priority: Optional[TaskPriority] = Query(default=None),
+    only_overdue: bool = Query(default=False),
+    only_duty: bool = Query(default=False),
+    status_slug: Optional[str] = Query(default=None),
+    include_old_closed: bool = Query(default=True),
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    res = await task_service.list_tasks(
+        db, q=q, assignee_id=assignee_id, task_type_id=task_type_id,
+        priority=priority, include_old_closed=include_old_closed, limit=5000, offset=0,
+    )
+    items = res.items
+    if only_overdue:
+        today = date.today()
+        items = [t for t in items if t.deadline and t.deadline < today and not t.status.is_closed]
+    if only_duty:
+        items = [t for t in items if t.is_duty_task]
+    if status_slug:
+        items = [t for t in items if t.status.code == status_slug]
+    rows = [
+        [
+            t.id, t.title, t.status.name, t.priority.value,
+            t.author.full_name if t.author else "",
+            t.assignee.full_name if t.assignee else "",
+            t.deadline.isoformat() if t.deadline else "",
+            t.created_at.strftime("%Y-%m-%d %H:%M"),
+            t.closed_at.strftime("%Y-%m-%d %H:%M") if t.closed_at else "",
+        ]
+        for t in items
+    ]
+    return build_csv_response(
+        "tasks_export.csv",
+        ["ID", "Название", "Статус", "Приоритет", "Автор", "Исполнитель", "Дедлайн", "Создана", "Закрыта"],
+        rows,
+    )
+
+
+@router.post("/{task_id}/return-from-review", response_model=TaskDetailOut, summary="[Рук/Админ] Вернуть задачу с проверки в работу")
+async def return_from_review(
+    task_id: int,
+    payload: ReturnFromReviewIn,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TaskDetailOut:
+    return await task_service.return_task_from_review(db, task_id, payload.reason, actor=current_user)
 
 
 @router.get("/{task_id}", response_model=TaskDetailOut, summary="Получить детальную карточку задачи")
