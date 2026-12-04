@@ -17,6 +17,7 @@ from app.schemas.kb import (
     KbTreeItemOut,
 )
 from app.services import kb_service
+from app.services.audit_service import log_audit
 
 router = APIRouter(
     prefix="/kb",
@@ -87,6 +88,7 @@ async def delete_kb_page(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await kb_service.delete_page(db, page_id, actor)
+    await log_audit(db, action="kb.delete_page", actor=actor, entity_type="kb_page", entity_id=page_id, commit=True)
 
 
 @router.get("/pages/{page_id}/history", response_model=list[KbRevisionOut], summary="История правок (кто и когда)")

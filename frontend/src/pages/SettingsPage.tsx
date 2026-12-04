@@ -28,10 +28,11 @@ type SettingsTab = 'users' | 'rbac' | 'task_types' | 'columns' | 'audit' | 'gene
 
 export const SettingsPage: React.FC = () => {
   const { isAdmin, isManager, hasPermission, refreshUser } = useAuth();
-  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, allowDbReset, updateAppTitle, updateModules } = useBranding();
+  const { appTitle, dutyModuleEnabled, kbModuleEnabled, contactsModuleEnabled, updateAppTitle, updateModules } = useBranding();
   const canManageColumns = hasPermission('kanban:manage_columns');
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : 'columns');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(isAdmin ? 'users' : canManageColumns ? 'columns' : 'audit');
+  const [allowDbReset, setAllowDbReset] = useState(false);
   const [columns, setColumns] = useState<Column[]>([]);
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
 
@@ -67,6 +68,11 @@ export const SettingsPage: React.FC = () => {
       loadColumns();
     }
   }, [canManageColumns, loadColumns]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    settingsApi.getMaintenanceFlags().then((r) => setAllowDbReset(Boolean(r.allow_db_reset))).catch(() => setAllowDbReset(false));
+  }, [isAdmin]);
 
   const handleSaveAppTitle = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import ensure_permission
 from app.services.app_settings_service import is_duty_module_enabled
+from app.services.notification_service import get_manager_and_admin_ids, notify_users
 from app.core.security import utc_now_naive
 from app.db.models import (
     DutyState,
@@ -546,5 +547,11 @@ async def move_task_on_board(
         for idx, t in enumerate(source_tasks):
             t.board_order = (idx + 1) * 10
 
+    if is_cross_column and target_status.code == SystemStatusCode.IN_REVIEW.value:
+        await notify_users(
+            db, [task.author_id, *(await get_manager_and_admin_ids(db))], event_type="task.in_review",
+            title=f"Задача на проверке: {task.title}", message=f"{actor.full_name} перевёл(а) задачу на проверку.",
+            entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+        )
     await db.commit()
     return task

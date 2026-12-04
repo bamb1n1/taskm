@@ -383,7 +383,9 @@ async def emergency_switch_duty(
     state.shift_started_at = now
     state.updated_by_id = actor.id
 
+    await db.flush()
     await _transfer_open_duty_tasks(db, target_user.id)
+    await log_audit(db, action="duty.emergency_switch", actor=actor, entity_type="duty_handover", entity_id=record.id, details={"to_user_id": target_user.id, "reason": clean_reason})
     await db.commit()
     return await get_handover_detail(db, record.id)
 
@@ -624,6 +626,7 @@ async def approve_handover(
     handover.status = DutyHandoverStatus.APPROVED
     handover.approved_by_id = actor.id
     handover.approved_at = utc_now_naive()
+    await log_audit(db, action="duty.approve", actor=actor, entity_type="duty_handover", entity_id=handover.id)
     await db.commit()
     return await get_handover_detail(db, handover.id)
 

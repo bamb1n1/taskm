@@ -11,6 +11,7 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.contact import ContactCreateIn, ContactOut, ContactUpdateIn
 from app.services import contact_service
+from app.services.audit_service import log_audit
 
 router = APIRouter(
     prefix="/contacts",
@@ -50,7 +51,8 @@ async def update_contact(
 @router.delete("/{contact_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить контакт")
 async def delete_contact(
     contact_id: int,
-    _: User = Depends(get_current_user),
+    actor: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await contact_service.delete_contact(db, contact_id)
+    await log_audit(db, action="contact.delete", actor=actor, entity_type="contact", entity_id=contact_id, commit=True)

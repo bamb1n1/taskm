@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, CheckSquare, Phone, Search, X } from 'lucide-react';
+import { BookOpen, CheckSquare, Phone, Search, Shield, X } from 'lucide-react';
 import { searchApi, type GlobalSearchResponse } from '../../api/endpoints';
 
 interface GlobalSearchModalProps {
@@ -46,7 +46,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         const data = await searchApi.search(q);
         setResults(data);
       } catch {
-        setResults({ tasks: [], kb_pages: [], contacts: [] });
+        setResults({ tasks: [], duty_handovers: [], kb_pages: [], contacts: [] });
       } finally {
         setLoading(false);
       }
@@ -58,6 +58,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
   const totalHits =
     (results?.tasks.length ?? 0) +
+    (results?.duty_handovers?.length ?? 0) +
     (results?.kb_pages.length ?? 0) +
     (results?.contacts.length ?? 0);
 
@@ -77,7 +78,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по задачам (включая архив и комментарии), базе знаний и контактам..."
+            placeholder="Поиск по задачам, карточкам дежурств, базе знаний и контактам..."
             className="w-full bg-transparent text-sm text-neutral-900 placeholder-neutral-400 outline-none dark:text-white"
           />
           <button
@@ -131,6 +132,40 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                           style={{ backgroundColor: t.status_color || '#64748B' }}
                         >
                           {t.status_name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(results.duty_handovers?.length ?? 0) > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    <Shield className="h-3.5 w-3.5" />
+                    <span>Карточки дежурств ({results.duty_handovers.length})</span>
+                  </div>
+                  <div className="space-y-1">
+                    {results.duty_handovers.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          navigate(`/duty?handover=${h.id}`);
+                        }}
+                        className="flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800/80"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-neutral-900 dark:text-white">
+                            {h.title}
+                          </div>
+                          <div className="mt-0.5 line-clamp-1 text-xs text-neutral-500 dark:text-neutral-400">
+                            {h.snippet}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-lg bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
+                          {h.status_label}
                         </span>
                       </button>
                     ))}

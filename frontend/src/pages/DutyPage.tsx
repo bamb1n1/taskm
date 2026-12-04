@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -95,10 +96,22 @@ export const DutyPage: React.FC = () => {
 
   const [isTemplateOpen, setIsTemplateOpen] = useState(false);
   const [emergencyMode, setEmergencyMode] = useState<'initial' | 'emergency' | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [handoverModal, setHandoverModal] = useState<{ open: boolean; id: number | null }>({
     open: false,
     id: null,
   });
+
+  useEffect(() => {
+    const raw = searchParams.get('handover');
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        setHandoverModal({ open: true, id: parsed });
+      }
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);

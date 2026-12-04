@@ -30,6 +30,7 @@ from app.schemas.auth import (
     UserPermissionsOut,
 )
 from app.services import auth_user_service
+from app.services.audit_service import log_audit
 
 router = APIRouter(tags=["Пользователи и RBAC"])
 
@@ -89,10 +90,11 @@ async def admin_list_users(
 )
 async def admin_create_user(
     payload: AdminCreateUserIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserOut:
     user = await auth_user_service.create_user_by_admin(db, payload)
+    await log_audit(db, action="user.create", actor=admin, entity_type="user", entity_id=user.id, details={"username": user.username, "role": user.role.code.value}, commit=True)
     return UserOut.model_validate(user)
 
 
@@ -108,6 +110,7 @@ async def admin_update_user(
     db: AsyncSession = Depends(get_db),
 ) -> UserOut:
     user = await auth_user_service.update_user_by_admin(db, user_id, payload, actor=admin)
+    await log_audit(db, action="user.update", actor=admin, entity_type="user", entity_id=user.id, details=payload.model_dump(exclude_unset=True, mode="json"), commit=True)
     return UserOut.model_validate(user)
 
 
@@ -121,7 +124,9 @@ async def admin_delete_user(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserDeleteResultOut:
-    return await auth_user_service.delete_user_by_admin(db, user_id, actor=admin)
+    res = await auth_user_service.delete_user_by_admin(db, user_id, actor=admin)
+    await log_audit(db, action="user.delete", actor=admin, entity_type="user", entity_id=user_id, details={"result": res.action}, commit=True)
+    return res
 
 
 @router.post(
@@ -132,10 +137,11 @@ async def admin_delete_user(
 async def admin_reset_password(
     user_id: int,
     payload: AdminResetPasswordIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserOut:
     user = await auth_user_service.reset_user_password_by_admin(db, user_id, payload)
+    await log_audit(db, action="user.reset_password", actor=admin, entity_type="user", entity_id=user.id, details={"username": user.username}, commit=True)
     return UserOut.model_validate(user)
 
 
@@ -162,10 +168,12 @@ async def admin_get_rbac_matrix(
 async def admin_update_role_permissions(
     role_code: RoleCode,
     payload: RolePermissionsUpdateIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> RolePermissionsMatrixOut:
-    return await auth_user_service.update_role_permissions(db, role_code, payload)
+    res = await auth_user_service.update_role_permissions(db, role_code, payload)
+    await log_audit(db, action="rbac.update_role", actor=admin, entity_type="role", details={"role": role_code.value}, commit=True)
+    return res
 
 
 @router.get(
@@ -189,7 +197,9 @@ async def admin_get_user_permissions(
 async def admin_update_user_permissions(
     user_id: int,
     payload: UserPermissionOverridesUpdateIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserPermissionsOut:
-    return await auth_user_service.update_user_permission_overrides(db, user_id, payload)
+    res = await auth_user_service.update_user_permission_overrides(db, user_id, payload)
+    await log_audit(db, action="rbac.update_user_overrides", actor=admin, entity_type="user", entity_id=user_id, commit=True)
+    return res

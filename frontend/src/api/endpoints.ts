@@ -390,17 +390,16 @@ export interface AppModulesFlags {
 }
 
 export const settingsApi = {
-  async getBranding(): Promise<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags> {
-    const { data } = await apiClient.get<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags>(
-      '/settings/branding'
-    );
+  async getBranding(): Promise<{ app_title: string } & AppModulesFlags> {
+    const { data } = await apiClient.get<{ app_title: string } & AppModulesFlags>('/settings/branding');
     return data;
   },
-  async updateBranding(appTitle: string): Promise<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags> {
-    const { data } = await apiClient.put<{ app_title: string; allow_db_reset?: boolean } & AppModulesFlags>(
-      '/settings/branding',
-      { app_title: appTitle }
-    );
+  async updateBranding(appTitle: string): Promise<{ app_title: string } & AppModulesFlags> {
+    const { data } = await apiClient.put<{ app_title: string } & AppModulesFlags>('/settings/branding', { app_title: appTitle });
+    return data;
+  },
+  async getMaintenanceFlags(): Promise<{ allow_db_reset: boolean }> {
+    const { data } = await apiClient.get<{ allow_db_reset: boolean }>('/settings/maintenance');
     return data;
   },
   async updateModules(payload: Partial<AppModulesFlags>): Promise<AppModulesFlags> {
@@ -649,6 +648,13 @@ export const notificationsApi = {
 };
 
 export interface GlobalSearchResponse {
+  duty_handovers: Array<{
+    id: number;
+    title: string;
+    status_label: string;
+    shift_started_at: string;
+    snippet: string;
+  }>;
   tasks: Array<{
     id: number;
     title: string;
@@ -684,10 +690,13 @@ export interface AuditLogItem {
   actor_id: number | null;
   actor_username: string;
   action: string;
+  action_label: string;
   entity_type: string | null;
   entity_id: number | null;
+  entity_label: string | null;
   ip_address: string | null;
   details: Record<string, unknown> | null;
+  details_text: string | null;
   created_at: string;
 }
 
@@ -696,6 +705,7 @@ export interface AuditLogListResponse {
   total: number;
   limit: number;
   offset: number;
+  action_options: Array<{ code: string; label: string }>;
 }
 
 export const auditApi = {

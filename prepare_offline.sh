@@ -138,6 +138,8 @@ services:
       AUTH_COOKIE_SAMESITE: ${AUTH_COOKIE_SAMESITE:-lax}
       ATTACHMENTS_DIR: /data/attachments
       MAX_ATTACHMENT_SIZE_BYTES: ${MAX_ATTACHMENT_SIZE_BYTES:-52428800}
+      ATTACHMENTS_MAX_TOTAL_MB: ${ATTACHMENTS_MAX_TOTAL_MB:-10240}
+      ALLOW_DB_RESET: ${ALLOW_DB_RESET:-false}
       CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:8080"]}'
       DEBUG: ${DEBUG:-false}
       ENABLE_DOCS: ${ENABLE_DOCS:-false}
@@ -190,6 +192,7 @@ COMPOSE_EOF
 cp .env.example "${BUNDLE_DIR}/.env.example"
 cp deploy_offline.sh "${BUNDLE_DIR}/deploy_offline.sh"
 chmod +x "${BUNDLE_DIR}/deploy_offline.sh"
+if [[ -f "scripts/backup_taskm.sh" ]]; then cp scripts/backup_taskm.sh "${BUNDLE_DIR}/backup_taskm.sh" && chmod +x "${BUNDLE_DIR}/backup_taskm.sh"; fi
 
 if [[ -f "docs/offline-deploy-guide.md" ]]; then
   cp docs/offline-deploy-guide.md "${BUNDLE_DIR}/README_DEPLOY.md"
@@ -200,9 +203,13 @@ log "Вычисление контрольных сумм SHA-256..."
 (
   cd "$BUNDLE_DIR"
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "${ARCHIVE_NAME}" docker-compose.yml .env.example deploy_offline.sh > SHA256SUMS
+    SUM_FILES=("${ARCHIVE_NAME}" docker-compose.yml .env.example deploy_offline.sh)
+    [[ -f "backup_taskm.sh" ]] && SUM_FILES+=(backup_taskm.sh)
+    sha256sum "${SUM_FILES[@]}" > SHA256SUMS
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "${ARCHIVE_NAME}" docker-compose.yml .env.example deploy_offline.sh > SHA256SUMS
+    SUM_FILES=("${ARCHIVE_NAME}" docker-compose.yml .env.example deploy_offline.sh)
+    [[ -f "backup_taskm.sh" ]] && SUM_FILES+=(backup_taskm.sh)
+    shasum -a 256 "${SUM_FILES[@]}" > SHA256SUMS
   fi
 )
 

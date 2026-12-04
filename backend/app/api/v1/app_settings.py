@@ -28,6 +28,9 @@ class BrandingOut(BaseModel):
     duty_module_enabled: bool = True
     kb_module_enabled: bool = True
     contacts_module_enabled: bool = True
+
+
+class MaintenanceFlagsOut(BaseModel):
     allow_db_reset: bool = False
 
 
@@ -62,13 +65,13 @@ async def get_branding(db: AsyncSession = Depends(get_db)) -> BrandingOut:
     row = await db.get(AppSetting, "app_title")
     title = row.value.strip() if row and row.value.strip() else DEFAULT_APP_TITLE
     flags = await get_all_module_flags(db)
-    return BrandingOut(app_title=title, allow_db_reset=settings.allow_db_reset, **flags)
+    return BrandingOut(app_title=title, **flags)
 
 
 @router.put("/branding", response_model=BrandingOut, summary="[Админ] Изменить название приложения")
 async def update_branding(
     payload: BrandingUpdateIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> BrandingOut:
     clean_title = _CTRL_CHARS_RE.sub("", payload.app_title).strip()
@@ -82,9 +85,10 @@ async def update_branding(
         db.add(AppSetting(key="app_title", value=clean_title))
     else:
         row.value = clean_title
+    await log_audit(db, action="settings.update_branding", actor=admin, details={"app_title": clean_title})
     await db.commit()
     flags = await get_all_module_flags(db)
-    return BrandingOut(app_title=clean_title, allow_db_reset=settings.allow_db_reset, **flags)
+    return BrandingOut(app_title=clean_title, **flags)
 
 
 @router.get("/modules", response_model=ModulesSettingsOut, summary="Получить состояние подключаемых модулей")
@@ -95,7 +99,7 @@ async def get_modules_settings(db: AsyncSession = Depends(get_db)) -> ModulesSet
 @router.put("/modules", response_model=ModulesSettingsOut, summary="[Админ] Включить или отключить модули системы")
 async def update_modules_settings(
     payload: ModulesSettingsUpdateIn,
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ModulesSettingsOut:
     flags = await set_module_flags(
@@ -104,7 +108,13 @@ async def update_modules_settings(
         kb_module_enabled=payload.kb_module_enabled,
         contacts_module_enabled=payload.contacts_module_enabled,
     )
+    await log_audit(db, action="settings.update_modules", actor=admin, details=flags, commit=True)
     return ModulesSettingsOut(**flags)
+
+
+@router.get("/maintenance", response_model=MaintenanceFlagsOut, summary="[Админ] Политики обслуживания сервера")
+async def get_maintenance_flags(_: User = Depends(require_admin)) -> MaintenanceFlagsOut:
+    return MaintenanceFlagsOut(allow_db_reset=settings.allow_db_reset)
 
 
 @router.post(

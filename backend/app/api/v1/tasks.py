@@ -100,6 +100,7 @@ async def export_tasks_csv(
     assignee_id: Optional[int] = Query(default=None),
     task_type_id: Optional[int] = Query(default=None),
     priority: Optional[TaskPriority] = Query(default=None),
+    tag_ids: Optional[list[int]] = Query(default=None),
     only_overdue: bool = Query(default=False),
     only_duty: bool = Query(default=False),
     status_slug: Optional[str] = Query(default=None),
@@ -109,16 +110,11 @@ async def export_tasks_csv(
 ) -> Response:
     res = await task_service.list_tasks(
         db, q=q, assignee_id=assignee_id, task_type_id=task_type_id,
-        priority=priority, include_old_closed=include_old_closed, limit=5000, offset=0,
+        priority=priority, tag_ids=tag_ids, only_overdue=only_overdue,
+        only_duty=only_duty, status_slug=status_slug,
+        include_old_closed=include_old_closed, limit=5000, offset=0,
     )
     items = res.items
-    if only_overdue:
-        today = date.today()
-        items = [t for t in items if t.deadline and t.deadline < today and not t.status.is_closed]
-    if only_duty:
-        items = [t for t in items if t.is_duty_task]
-    if status_slug:
-        items = [t for t in items if t.status.code == status_slug]
     rows = [
         [
             t.id, t.title, t.status.name, t.priority.value,

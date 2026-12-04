@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { auditApi, type AuditLogItem } from '../../api/endpoints';
 
 const PAGE_SIZE = 25;
@@ -20,6 +20,7 @@ function formatDateTime(iso: string): string {
 
 export const AuditAdminTab: React.FC = () => {
   const [items, setItems] = useState<AuditLogItem[]>([]);
+  const [actionOptions, setActionOptions] = useState<Array<{ code: string; label: string }>>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [action, setAction] = useState('');
@@ -41,6 +42,7 @@ export const AuditAdminTab: React.FC = () => {
       });
       setItems(res.items);
       setTotal(res.total);
+      if (res.action_options?.length) setActionOptions(res.action_options);
     } finally {
       setLoading(false);
     }
@@ -55,21 +57,23 @@ export const AuditAdminTab: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="card-surface flex flex-wrap items-end gap-3 p-4">
-        <div className="min-w-[180px] flex-1">
-          <label className="mb-1 block text-xs font-medium text-neutral-500">Событие</label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-            <input
-              type="text"
-              value={action}
-              onChange={(e) => {
-                setAction(e.target.value);
-                setPage(1);
-              }}
-              placeholder="auth.login, db.reset, task..."
-              className="input-base pl-9"
-            />
-          </div>
+        <div className="min-w-[240px] flex-1">
+          <label className="mb-1 block text-xs font-medium text-neutral-500">Тип события</label>
+          <select
+            value={action}
+            onChange={(e) => {
+              setAction(e.target.value);
+              setPage(1);
+            }}
+            className="input-base"
+          >
+            <option value="">Все события</option>
+            {actionOptions.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="w-[180px]">
           <label className="mb-1 block text-xs font-medium text-neutral-500">Пользователь</label>
@@ -154,18 +158,24 @@ export const AuditAdminTab: React.FC = () => {
                       @{row.actor_username}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
-                        {row.action}
+                      <span
+                        title={row.action}
+                        className="inline-block rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200"
+                      >
+                        {row.action_label || row.action}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-neutral-600 dark:text-neutral-300">
-                      {row.entity_type ? `${row.entity_type}${row.entity_id ? ` #${row.entity_id}` : ''}` : '—'}
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-neutral-600 dark:text-neutral-300">
+                      {row.entity_label || '—'}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-neutral-500">
                       {row.ip_address || '—'}
                     </td>
-                    <td className="max-w-xs truncate px-4 py-3 text-xs text-neutral-500">
-                      {row.details ? JSON.stringify(row.details) : '—'}
+                    <td
+                      title={row.details_text || undefined}
+                      className="max-w-sm truncate px-4 py-3 text-xs text-neutral-600 dark:text-neutral-300"
+                    >
+                      {row.details_text || '—'}
                     </td>
                   </tr>
                 ))}

@@ -331,6 +331,9 @@ async def list_tasks(
     include_old_closed: bool = False,
     deadline_from: Optional[date] = None,
     deadline_to: Optional[date] = None,
+    only_overdue: bool = False,
+    only_duty: bool = False,
+    status_slug: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
 ) -> TaskListResponseOut:
@@ -349,6 +352,9 @@ async def list_tasks(
         include_old_closed=include_old_closed,
         deadline_from=deadline_from,
         deadline_to=deadline_to,
+        only_overdue=only_overdue,
+        only_duty=only_duty,
+        status_slug=status_slug,
     )
     total = (await db.execute(count_stmt)).scalar_one()
 
@@ -372,6 +378,9 @@ async def list_tasks(
         include_old_closed=include_old_closed,
         deadline_from=deadline_from,
         deadline_to=deadline_to,
+        only_overdue=only_overdue,
+        only_duty=only_duty,
+        status_slug=status_slug,
     )
     tasks = list((await db.execute(stmt)).scalars().all())
     return TaskListResponseOut(
@@ -532,6 +541,18 @@ async def create_task(db: AsyncSession, payload: TaskCreateIn, actor: User) -> T
                 position=idx * 10,
             )
         )
+    if resolved_assignee_id:
+        await notify_users(
+            db, [resolved_assignee_id], event_type="task.assigned",
+            title=f"Новая задача: {task.title}", message=f"Постановщик: {actor.full_name}",
+            entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+        )
+    if target_status.code == SystemStatusCode.IN_REVIEW.value:
+        await notify_users(
+            db, [author_id, *(await get_manager_and_admin_ids(db))], event_type="task.in_review",
+            title=f"Задача на проверке: {task.title}", message=f"{actor.full_name} отправил(а) задачу на проверку.",
+            entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+        )
     await db.commit()
     return await get_task_detail(db, task.id)
 
@@ -558,6 +579,8 @@ async def update_task(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
 
+    prev_assignee_id = task.assignee_id
+    moved_to_review = False
     fields_set = payload.model_fields_set
     content_fields = fields_set - {"status_id"}
     if content_fields:
@@ -649,7 +672,20 @@ async def update_task(
         ).scalar_one()
         task.status_id = target_status.id
         task.board_order = (max_order or 0) + 10
+        moved_to_review = target_status.code == SystemStatusCode.IN_REVIEW.value
 
+    if task.assignee_id and task.assignee_id != prev_assignee_id:
+        await notify_users(
+            db, [task.assignee_id], event_type="task.reassigned",
+            title=f"Вам назначена задача: {task.title}", message=f"Назначил(а): {actor.full_name}",
+            entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+        )
+    if moved_to_review:
+        await notify_users(
+            db, [task.author_id, *(await get_manager_and_admin_ids(db))], event_type="task.in_review",
+            title=f"Задача на проверке: {task.title}", message=f"{actor.full_name} перевёл(а) задачу на проверку.",
+            entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+        )
     await db.commit()
     return await get_task_detail(db, task.id)
 
@@ -662,7 +698,9 @@ async def delete_task(db: AsyncSession, task_id: int, actor: User) -> None:
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Задача не найдена.")
     paths_to_delete = [att.storage_path for att in task.attachments]
+    task_title = task.title
     await db.delete(task)
+    await log_audit(db, action="task.delete", actor=actor, entity_type="task", entity_id=task_id, details={"title": task_title})
     await db.commit()
     for rel_path in paths_to_delete:
         file_storage.delete_file(rel_path)
@@ -906,7 +944,9 @@ async def delete_task_attachment(
             detail="Удалять вложение может его автор, Администратор или пользователь с правом редактирования задач.",
         )
     rel_path = attachment.storage_path
+    orig_name = attachment.original_filename
     await db.delete(attachment)
+    await log_audit(db, action="attachment.delete", actor=actor, entity_type="task", entity_id=task_id, details={"filename": orig_name})
     await db.commit()
     file_storage.delete_file(rel_path)
 
@@ -936,6 +976,11 @@ async def create_comment(
         is_edited=False,
     )
     db.add(comment)
+    await notify_users(
+        db, [uid for uid in (task.author_id, task.assignee_id) if uid], event_type="task.comment",
+        title=f"Комментарий к задаче: {task.title}", message=f"{actor.full_name}: {clean_body[:200]}",
+        entity_type="task", entity_id=task.id, exclude_user_id=actor.id,
+    )
     await db.commit()
     loaded = (
         await db.execute(
@@ -1011,6 +1056,7 @@ async def delete_comment(
             detail="Удалять комментарий может только его автор или Администратор.",
         )
     await db.delete(comment)
+    await log_audit(db, action="comment.delete", actor=actor, entity_type="task", entity_id=task_id, details={"comment_id": comment_id})
     await db.commit()
 
 

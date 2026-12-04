@@ -12,6 +12,7 @@ from app.db.models import (
     DutyState,
     KbPage,
     KbPageRevision,
+    Notification,
     RecurringTaskRule,
     Tag,
     Task,
@@ -62,6 +63,9 @@ async def reset_workspace_data(db: AsyncSession) -> dict[str, int]:
 
     res_contacts = await db.execute(delete(Contact))
     stats["contacts"] = res_contacts.rowcount or 0
+
+    res_notif = await db.execute(delete(Notification))
+    stats["notifications"] = res_notif.rowcount or 0
 
     await db.commit()
 
